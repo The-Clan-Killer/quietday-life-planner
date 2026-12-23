@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "A calm offline-ready life planner for habits, tasks, calendar, finance, journal, sleep, books, and vision.",
   "author": "The-Clan-Killer",
+  "license": "MIT",
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
