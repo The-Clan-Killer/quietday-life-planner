@@ -69,7 +69,8 @@
       {
         "provider": "github",
         "owner": "The-Clan-Killer",
-        "repo": "quietday-life-planner"
+        "repo": "quietday-life-planner",
+        "releaseType": "release"
       }
     ]
   }
