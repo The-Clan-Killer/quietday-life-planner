@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "dist": "npm run build && electron-builder --win"
+    "dist": "vite build && electron-builder --win --publish always"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -45,34 +45,19 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "build": {
-    "appId": "com.quietday.lifeplanner",
-    "productName": "QuietDay",
-    "directories": {
-      "output": "release"
-    },
+    "appId": "com.theclankiller.quietdaylifeplanner",
+    "productName": "QuietDay Life Planner",
     "files": [
       "dist/**/*",
-      "electron/**/*",
-      "package.json",
-      "!dist/assets/aistudio/**/*"
+      "electron/**/*"
     ],
     "win": {
-      "target": [
-        "nsis"
-      ],
-      "icon": "public/pwa-512x512.png"
+      "target": "nsis"
     },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "The-Clan-Killer",
-        "repo": "quietday-life-planner",
-        "releaseType": "release"
-      }
-    ]
+    "publish": {
+      "provider": "github",
+      "owner": "The-Clan-Killer",
+      "repo": "quietday-life-planner"
+    }
   }
 }

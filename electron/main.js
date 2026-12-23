@@ -51,7 +51,7 @@ function createWindow() {
 
 function setupAutoUpdater() {
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoInstallOnAppQuit = false;
 
   autoUpdater.on('update-available', (info) => {
     const skippedVersion = store.get(SKIPPED_VERSION_KEY);
