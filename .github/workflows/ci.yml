@@ -31,5 +31,7 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
-      - name: Verify Electron main syntax
-        run: node --check electron/main.js
+      - name: Verify Electron scripts syntax
+        run: |
+          node --check electron/main.js
+          node --check electron/preload.cjs

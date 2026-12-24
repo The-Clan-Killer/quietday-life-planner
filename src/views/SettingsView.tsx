@@ -10,6 +10,7 @@ import {
   Lock,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Tag,
@@ -19,7 +20,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type { CurrencyCode } from '../types/softhour';
+import type { CurrencyCode, DesktopUpdaterState } from '../types/softhour';
 import { CURRENCIES, HERO_SCENES, HERO_SKY_MODES, THEMES } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
 import {
@@ -764,6 +765,104 @@ const AppLockSection: React.FC = () => {
   );
 };
 
+const DesktopUpdatesSection: React.FC = () => {
+  const api = typeof window !== 'undefined' ? window.quietdayUpdater : undefined;
+  const [updater, setUpdater] = useState<DesktopUpdaterState | null>(null);
+
+  useEffect(() => {
+    if (!api) return;
+    let active = true;
+    void api.getState().then((s) => {
+      if (active) setUpdater(s);
+    });
+    const unsub = api.onStatus((s) => {
+      if (active) setUpdater(s);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [api]);
+
+  if (!api || !updater) return null;
+
+  const isChecking = updater.status === 'checking';
+  const isDownloading = updater.status === 'downloading';
+  const isDownloaded = updater.status === 'downloaded';
+
+  return (
+    <section className="soft-card p-5 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <h2 className="section-label">Desktop updates</h2>
+          <span
+            className="font-mono-num text-[11px] font-semibold px-2 py-0.5 rounded-full"
+            style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}
+          >
+            v{updater.currentVersion}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {isDownloaded ? (
+            <button
+              type="button"
+              onClick={() => void api.restartAndUpdate()}
+              className="soft-btn-primary inline-flex items-center gap-1.5 text-xs font-semibold"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Restart &amp; Update (v{updater.availableVersion})</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isChecking || isDownloading}
+              onClick={() => void api.checkForUpdates()}
+              className="soft-btn-primary inline-flex items-center gap-1.5 text-xs font-semibold disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? 'animate-spin' : ''}`} />
+              <span>
+                {isChecking
+                  ? 'Checking…'
+                  : isDownloading
+                  ? `Downloading ${updater.progress}%`
+                  : 'Check for updates'}
+              </span>
+            </button>
+          )}
+
+          {updater.skippedVersion && !isDownloading && !isDownloaded && (
+            <button
+              type="button"
+              onClick={() => void api.clearSkippedVersion()}
+              className="soft-btn-ghost border text-xs font-semibold"
+              style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
+            >
+              Install skipped v{updater.skippedVersion}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isDownloading && (
+        <div className="w-full h-2 rounded-full overflow-hidden" style={{ background: 'var(--surface-2)' }}>
+          <div
+            className="h-full transition-all duration-200 rounded-full"
+            style={{
+              width: `${Math.max(4, updater.progress)}%`,
+              background: 'var(--accent)',
+            }}
+          />
+        </div>
+      )}
+
+      <p className="text-xs leading-relaxed" style={{ color: updater.status === 'error' ? 'var(--bad)' : 'var(--muted)' }}>
+        {updater.message || 'Automatically checks GitHub Releases on startup and downloads updates in the background.'}
+      </p>
+    </section>
+  );
+};
+
 export const SettingsView: React.FC<{ onOpenProfile: () => void }> = ({ onOpenProfile }) => {
   const {
     state,
@@ -943,6 +1042,9 @@ export const SettingsView: React.FC<{ onOpenProfile: () => void }> = ({ onOpenPr
 
       {/* Minimal collapsible Finance Accounts & Categories Manager */}
       <FinanceManagerSection />
+
+      {/* Desktop App Updates (Electron only) */}
+      <DesktopUpdatesSection />
 
       {/* Local Data Backup */}
       <section className="soft-card p-5">

@@ -47,6 +47,7 @@ const AppShell: React.FC = () => {
     openFocusModal,
     navigationTarget,
     clearNavigationTarget,
+    toast,
   } = useSoftHour();
   const { setActionsEl, setSwitcherEl, titleOverride, subtitle } = useHeaderSlot();
   const [activeTab, setActiveTab] = useState<TabId>('today');
@@ -54,6 +55,41 @@ const AppShell: React.FC = () => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const searchShortcut = useMemo(() => getSearchShortcutSpec(), []);
+  const notifiedDownloadVerRef = React.useRef<string | null>(null);
+  const notifiedReadyVerRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    const api = typeof window !== 'undefined' ? window.quietdayUpdater : undefined;
+    if (!api) return;
+    const handleUpdaterState = (next: {
+      status: string;
+      availableVersion: string | null;
+    }) => {
+      if (
+        next.status === 'downloading' &&
+        next.availableVersion &&
+        notifiedDownloadVerRef.current !== next.availableVersion
+      ) {
+        notifiedDownloadVerRef.current = next.availableVersion;
+        toast(`Downloading QuietDay v${next.availableVersion} in the background…`, 'good');
+      } else if (
+        next.status === 'downloaded' &&
+        next.availableVersion &&
+        notifiedReadyVerRef.current !== next.availableVersion
+      ) {
+        notifiedReadyVerRef.current = next.availableVersion;
+        toast(`QuietDay v${next.availableVersion} is ready to install`, 'good', {
+          label: 'Restart',
+          onAction: () => {
+            void api.restartAndUpdate();
+          },
+          durationMs: 10000,
+        });
+      }
+    };
+    void api.getState().then(handleUpdaterState);
+    return api.onStatus(handleUpdaterState);
+  }, [toast]);
 
   useEffect(() => {
     if (!navigationTarget) return;

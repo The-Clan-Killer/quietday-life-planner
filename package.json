@@ -1,7 +1,7 @@
 {
   "name": "quietday",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "A calm offline-ready life planner for habits, tasks, calendar, finance, journal, sleep, books, and vision.",
   "author": "The-Clan-Killer",
   "license": "MIT",
@@ -51,17 +51,23 @@
   "build": {
     "appId": "com.theclankiller.quietdaylifeplanner",
     "productName": "QuietDay Life Planner",
+    "directories": {
+      "output": "release"
+    },
     "files": [
       "dist/**/*",
-      "electron/**/*"
+      "electron/**/*",
+      "!dist/assets/aistudio/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "public/pwa-512x512.png"
     },
     "publish": {
       "provider": "github",
       "owner": "The-Clan-Killer",
-      "repo": "quietday-life-planner"
+      "repo": "quietday-life-planner",
+      "releaseType": "release"
     }
   }
 }

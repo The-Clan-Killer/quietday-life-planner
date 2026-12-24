@@ -787,3 +787,36 @@ export const NAV_TABS: NavTabDef[] = [
 ];
 
 export const STORAGE_KEY = 'softhour.v3';
+
+export type DesktopUpdaterStatus =
+  | 'idle'
+  | 'checking'
+  | 'downloading'
+  | 'downloaded'
+  | 'up-to-date'
+  | 'skipped'
+  | 'error'
+  | 'dev';
+
+export interface DesktopUpdaterState {
+  currentVersion: string;
+  status: DesktopUpdaterStatus;
+  progress: number;
+  availableVersion: string | null;
+  skippedVersion: string | null;
+  message: string;
+}
+
+export interface DesktopUpdaterApi {
+  getState: () => Promise<DesktopUpdaterState>;
+  checkForUpdates: () => Promise<DesktopUpdaterState>;
+  restartAndUpdate: () => Promise<void>;
+  clearSkippedVersion: () => Promise<DesktopUpdaterState>;
+  onStatus: (callback: (state: DesktopUpdaterState) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    quietdayUpdater?: DesktopUpdaterApi;
+  }
+}

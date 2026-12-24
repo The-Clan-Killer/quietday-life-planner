@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Store from 'electron-store';
@@ -13,6 +13,47 @@ const store = new Store();
 const SKIPPED_VERSION_KEY = 'skippedVersion';
 
 let mainWindow = null;
+let manualCheckInFlight = false;
+let checkInFlight = false;
+
+let updaterState = {
+  currentVersion: app.getVersion(),
+  status: app.isPackaged ? 'idle' : 'dev',
+  progress: 0,
+  availableVersion: null,
+  skippedVersion: store.get(SKIPPED_VERSION_KEY) || null,
+  message: app.isPackaged
+    ? ''
+    : 'Auto-updates are only active in packaged Windows builds.',
+};
+
+function publishUpdaterState(patch) {
+  updaterState = {
+    ...updaterState,
+    ...patch,
+    currentVersion: app.getVersion(),
+    skippedVersion: store.get(SKIPPED_VERSION_KEY) || null,
+  };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('updater:status', updaterState);
+  }
+}
+
+function setTaskbarProgress(fraction) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setProgressBar(fraction);
+  }
+}
+
+function showDesktopNotice(title, body) {
+  try {
+    if (Notification.isSupported()) {
+      new Notification({ title, body }).show();
+    }
+  } catch {
+    // Ignore notification restrictions on systems with notifications disabled
+  }
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -20,10 +61,11 @@ function createWindow() {
     height: 820,
     minWidth: 900,
     minHeight: 620,
-    title: 'QuietDay',
+    title: 'QuietDay Life Planner',
     icon: path.join(__dirname, '../dist/pwa-512x512.png'),
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -53,17 +95,90 @@ function setupAutoUpdater() {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
 
+  autoUpdater.on('checking-for-update', () => {
+    publishUpdaterState({
+      status: 'checking',
+      progress: 0,
+      message: 'Checking GitHub Releases for updates…',
+    });
+  });
+
   autoUpdater.on('update-available', (info) => {
     const skippedVersion = store.get(SKIPPED_VERSION_KEY);
-    if (skippedVersion && skippedVersion === info.version) {
+    const isManual = manualCheckInFlight;
+    manualCheckInFlight = false;
+
+    if (!isManual && skippedVersion && skippedVersion === info.version) {
+      checkInFlight = false;
+      publishUpdaterState({
+        status: 'skipped',
+        availableVersion: info.version,
+        progress: 0,
+        message: `Version ${info.version} was skipped.`,
+      });
       return;
     }
-    void autoUpdater.downloadUpdate().catch(() => {
-      // Ignore background download errors so offline use stays undisturbed
+
+    if (isManual && skippedVersion === info.version) {
+      store.delete(SKIPPED_VERSION_KEY);
+    }
+
+    publishUpdaterState({
+      status: 'downloading',
+      availableVersion: info.version,
+      progress: 0,
+      message: `Downloading v${info.version} in the background…`,
+    });
+    setTaskbarProgress(0.02);
+    showDesktopNotice(
+      'QuietDay Update Available',
+      `Version ${info.version} is downloading in the background.`
+    );
+
+    void autoUpdater.downloadUpdate().catch((err) => {
+      checkInFlight = false;
+      setTaskbarProgress(-1);
+      publishUpdaterState({
+        status: 'error',
+        progress: 0,
+        message: err instanceof Error ? err.message : 'Could not download update.',
+      });
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    manualCheckInFlight = false;
+    checkInFlight = false;
+    setTaskbarProgress(-1);
+    publishUpdaterState({
+      status: 'up-to-date',
+      availableVersion: null,
+      progress: 0,
+      message: `You're on the latest version (v${app.getVersion()}).`,
+    });
+  });
+
+  autoUpdater.on('download-progress', (progressObj) => {
+    const pct = Math.max(0, Math.min(100, Math.round(progressObj?.percent || 0)));
+    setTaskbarProgress(pct / 100);
+    publishUpdaterState({
+      status: 'downloading',
+      progress: pct,
+      message: `Downloading v${updaterState.availableVersion || ''}… ${pct}%`,
     });
   });
 
   autoUpdater.on('update-downloaded', async (info) => {
+    manualCheckInFlight = false;
+    checkInFlight = false;
+    setTaskbarProgress(-1);
+    publishUpdaterState({
+      status: 'downloaded',
+      availableVersion: info.version,
+      progress: 100,
+      message: `Version ${info.version} is ready to install.`,
+    });
+
     const targetWindow = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
     const dialogOptions = {
       type: 'info',
@@ -85,22 +200,76 @@ function setupAutoUpdater() {
       autoUpdater.quitAndInstall();
     } else if (response === 1) {
       store.set(SKIPPED_VERSION_KEY, info.version);
+      publishUpdaterState({
+        status: 'skipped',
+        availableVersion: info.version,
+        message: `Skipped version ${info.version}.`,
+      });
     }
   });
 
-  autoUpdater.on('error', () => {
-    // Fail silently when offline or when GitHub Releases is unreachable
+  autoUpdater.on('error', (err) => {
+    const wasManual = manualCheckInFlight;
+    manualCheckInFlight = false;
+    checkInFlight = false;
+    setTaskbarProgress(-1);
+    publishUpdaterState({
+      status: wasManual ? 'error' : 'idle',
+      progress: 0,
+      message: wasManual
+        ? err instanceof Error
+          ? err.message
+          : 'Could not reach GitHub Releases.'
+        : '',
+    });
   });
 }
 
+function triggerUpdateCheck(manual = false) {
+  if (!app.isPackaged) {
+    publishUpdaterState({
+      status: 'dev',
+      message: 'Auto-updates only run in the packaged Windows .exe.',
+    });
+    return updaterState;
+  }
+  if (checkInFlight) {
+    return updaterState;
+  }
+  manualCheckInFlight = manual;
+  checkInFlight = true;
+  void autoUpdater.checkForUpdates().catch(() => {
+    checkInFlight = false;
+    manualCheckInFlight = false;
+  });
+  return updaterState;
+}
+
+ipcMain.handle('updater:get-state', () => updaterState);
+ipcMain.handle('updater:check', () => triggerUpdateCheck(true));
+ipcMain.handle('updater:restart', () => {
+  if (updaterState.status === 'downloaded') {
+    autoUpdater.quitAndInstall();
+  }
+});
+ipcMain.handle('updater:clear-skip', () => {
+  store.delete(SKIPPED_VERSION_KEY);
+  publishUpdaterState({
+    status: 'idle',
+    message: 'Skipped version cleared. Checking for updates…',
+  });
+  return triggerUpdateCheck(true);
+});
+
 app.whenReady().then(() => {
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('com.theclankiller.quietdaylifeplanner');
+  }
   createWindow();
   setupAutoUpdater();
 
   if (app.isPackaged) {
-    void autoUpdater.checkForUpdates().catch(() => {
-      // Ignore startup check failures when offline
-    });
+    triggerUpdateCheck(false);
   }
 
   app.on('activate', () => {
