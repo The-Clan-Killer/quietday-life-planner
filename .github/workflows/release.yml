@@ -24,6 +24,14 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Ensure GitHub Release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if (-not (gh release view "$env:GITHUB_REF_NAME" 2>$null)) {
+            gh release create "$env:GITHUB_REF_NAME" --title "QuietDay Life Planner $env:GITHUB_REF_NAME" --generate-notes
+          }
+
       - name: Build & publish Windows installer
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
