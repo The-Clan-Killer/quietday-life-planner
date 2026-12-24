@@ -23,7 +23,6 @@ import {
   type OpenedPdf,
   type PdfDocumentHandle,
 } from '../utils/pdfEngine';
-import { getPdfBlob, savePdfBlob } from '../utils/pdfStorage';
 import {
   BookPageFlipper,
   useIsCompactReader,
@@ -126,7 +125,7 @@ export const PdfBookReader: React.FC<PdfBookReaderProps> = ({
   isDarkTheme,
   onClose,
 }) => {
-  const { updateBookMeta, updateBookRead, toast } = useSoftHour();
+  const { updateBookMeta, updateBookRead, loadBookPdf, saveBookPdf, toast } = useSoftHour();
 
   const [doc, setDoc] = useState<PdfDocumentHandle | null>(null);
   const [numPages, setNumPages] = useState<number>(book.pages || 0);
@@ -188,7 +187,7 @@ export const PdfBookReader: React.FC<PdfBookReaderProps> = ({
     inFlightPagesRef.current.clear();
     inFlightThumbsRef.current.clear();
 
-    const stored = await getPdfBlob(book.id);
+    const stored = await loadBookPdf(book.id);
     if (!mountedRef.current) return;
     if (!stored || !stored.blob) {
       setStatus('missing');
@@ -217,7 +216,7 @@ export const PdfBookReader: React.FC<PdfBookReaderProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Unable to open this PDF.');
       setStatus('error');
     }
-  }, [book.id, book.lastSpread, book.pages, updateBookMeta]);
+  }, [book.id, book.lastSpread, book.pages, loadBookPdf, updateBookMeta]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -486,7 +485,7 @@ export const PdfBookReader: React.FC<PdfBookReaderProps> = ({
     try {
       setStatus('loading');
       const meta = await parsePdfMetadataAndCover(file);
-      await savePdfBlob(book.id, file, file.name);
+      await saveBookPdf(book.id, file, file.name);
       updateBookMeta(book.id, {
         source: 'pdf',
         pdfFileName: file.name,

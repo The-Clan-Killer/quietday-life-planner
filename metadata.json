@@ -1,6 +1,6 @@
 {
-  "name": "SoftHour — Life Planner",
-  "description": "A calm, fluidly animated life planner for habits, tasks, calendar, personal finance, journaling, breathing exercises, books, and vision boards — stored locally with JSON backup.",
+  "name": "QuietDay — Life Planner",
+  "description": "A calm, offline-first life planner for habits, tasks, focus sessions, calendar, personal finance, journaling, wellness, books, vision boards, and smart 3D reminders.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

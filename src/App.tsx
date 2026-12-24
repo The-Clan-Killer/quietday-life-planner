@@ -1,8 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import { Lock, Menu, Search } from 'lucide-react';
+import { Lock, Menu, Search, Timer } from 'lucide-react';
 import type { TabId } from './types/softhour';
 import { NAV_TABS } from './types/softhour';
+import {
+  getSearchShortcutSpec,
+  getViewShortcutKey,
+  isEditableEventTarget,
+} from './utils/helpers';
 import { SoftHourProvider, useSoftHour } from './store/useSoftHour';
 import { Sidebar } from './components/Sidebar';
 import { LockScreen } from './components/LockScreen';
@@ -14,7 +19,11 @@ import {
   ToastViewport,
 } from './components/MotionPrimitives';
 import { FinanceEntryModal } from './components/FinanceEntryModal';
+import { FocusTimerModal, formatFocusMMSS } from './components/FocusTimerModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
+import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
+import { WeeklyReviewModal } from './components/WeeklyReviewModal';
+import { CompanionReminderOverlay } from './components/CompanionReminderOverlay';
 import { HeaderSlotProvider, useHeaderSlot } from './components/HeaderSlot';
 import { OfflineIndicator } from './components/PWAControls';
 import { TodayView } from './views/TodayView';
@@ -30,29 +39,95 @@ import { ProfileView } from './views/ProfileView';
 import { SettingsView } from './views/SettingsView';
 
 const AppShell: React.FC = () => {
-  const { state, isLocked, lockApp } = useSoftHour();
+  const {
+    state,
+    isLocked,
+    lockApp,
+    focusTimer,
+    openFocusModal,
+    navigationTarget,
+    clearNavigationTarget,
+  } = useSoftHour();
   const { setActionsEl, setSwitcherEl, titleOverride, subtitle } = useHeaderSlot();
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const searchShortcut = useMemo(() => getSearchShortcutSpec(), []);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        if (!isLocked) {
-          e.preventDefault();
-          setSearchOpen((prev) => !prev);
-        }
+    if (!navigationTarget) return;
+    setActiveTab(navigationTarget.tab);
+    setMobileOpen(false);
+    if (navigationTarget.kind === 'wellness' || navigationTarget.kind === 'settings') {
+      clearNavigationTarget(navigationTarget.id);
+    }
+  }, [clearNavigationTarget, navigationTarget]);
+
+  useEffect(() => {
+    const viewByKey = new Map<string, TabId>(
+      NAV_TABS.map((t, idx) => [getViewShortcutKey(idx), t.id])
+    );
+
+    const onShortcutKeyDown = (e: KeyboardEvent) => {
+      if (isLocked) return;
+      if (searchShortcut.matches(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShortcutsOpen(false);
+        setSearchOpen((prev) => !prev);
         return;
       }
-      if (e.key === 'Escape') {
+
+      if (e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isEditableEventTarget(e.target)) return;
+
+      if (e.key === '?') {
+        if (shortcutsOpen) {
+          e.preventDefault();
+          setShortcutsOpen(false);
+          return;
+        }
+        if (searchOpen || document.querySelector('[role="dialog"][aria-modal="true"]')) {
+          return;
+        }
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+
+      if (
+        e.shiftKey ||
+        shortcutsOpen ||
+        searchOpen ||
+        document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
+        return;
+      }
+
+      const targetTab = viewByKey.get(e.key);
+      if (targetTab) {
+        e.preventDefault();
+        setActiveTab(targetTab);
         setMobileOpen(false);
-        setSearchOpen(false);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isLocked]);
+
+    const onEscapeKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        setMobileOpen(false);
+        setSearchOpen(false);
+        setShortcutsOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', onShortcutKeyDown, { capture: true });
+    window.addEventListener('keydown', onEscapeKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onShortcutKeyDown, { capture: true });
+      window.removeEventListener('keydown', onEscapeKeyDown);
+    };
+  }, [isLocked, searchOpen, searchShortcut, shortcutsOpen]);
 
   const currentTitle =
     titleOverride ||
@@ -102,7 +177,7 @@ const AppShell: React.FC = () => {
 
           <div className="flex-1 min-w-0 flex flex-col min-h-screen">
             <header
-              className="sticky top-0 z-20 flex items-center justify-between gap-3 min-h-[60px] px-4 sm:px-6 border-b backdrop-blur-md"
+              className="sticky top-0 z-20 flex items-center justify-between gap-3 min-h-[60px] px-4 sm:px-6 border-b backdrop-blur-md select-none"
               style={{
                 background: 'var(--header-bg)',
                 borderColor: 'var(--border)',
@@ -152,14 +227,35 @@ const AppShell: React.FC = () => {
                   style={{ background: 'var(--border)' }}
                 />
 
+                {focusTimer.active && (
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.04 }}
+                    whileTap={{ scale: 0.94 }}
+                    onClick={openFocusModal}
+                    aria-label={`Focus timer ${formatFocusMMSS(focusTimer.remainingSec)}`}
+                    title="Open active focus timer"
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl border text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap transition-colors"
+                    style={{
+                      borderColor: focusTimer.running ? 'var(--accent)' : 'var(--border)',
+                      background: focusTimer.running ? 'var(--accent-soft)' : 'var(--card)',
+                      color: focusTimer.running ? 'var(--accent)' : 'var(--text)',
+                    }}
+                  >
+                    <Timer className="h-3.5 w-3.5 shrink-0" />
+                    <span className="font-mono-num">{formatFocusMMSS(focusTimer.remainingSec)}</span>
+                  </motion.button>
+                )}
+
                 <motion.button
                   type="button"
                   whileHover={{ scale: 1.04 }}
                   whileTap={{ scale: 0.94 }}
                   onClick={() => setSearchOpen(true)}
-                  aria-label="Quick search"
-                  title="Quick search (⌘K / Ctrl+K)"
-                  className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl border text-xs font-medium cursor-pointer shrink-0 whitespace-nowrap transition-colors"
+                  aria-label={`Quick search (${searchShortcut.label})`}
+                  aria-keyshortcuts={searchShortcut.ariaKeyShortcuts}
+                  title={`Quick search (${searchShortcut.label})`}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:min-w-9 sm:w-auto sm:px-2.5 rounded-xl border text-xs font-medium cursor-pointer shrink-0 whitespace-nowrap transition-colors"
                   style={{
                     borderColor: 'var(--border)',
                     background: 'var(--card)',
@@ -167,7 +263,9 @@ const AppShell: React.FC = () => {
                   }}
                 >
                   <Search className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline font-mono text-[11px] opacity-80">⌘K</span>
+                  <span className="hidden lg:inline font-mono text-[11px] opacity-80">
+                    {searchShortcut.label}
+                  </span>
                 </motion.button>
 
                 {state.appLock?.enabled && (
@@ -193,6 +291,7 @@ const AppShell: React.FC = () => {
                 <HeaderProfileMenu
                   activeTab={activeTab}
                   onSelectTab={setActiveTab}
+                  onOpenShortcuts={() => setShortcutsOpen(true)}
                 />
               </div>
             </header>
@@ -206,11 +305,19 @@ const AppShell: React.FC = () => {
 
           <FloatingXpBursts />
           <FinanceEntryModal />
+          <FocusTimerModal />
+          <WeeklyReviewModal />
           <QuickSearchModal
             open={searchOpen}
             onClose={() => setSearchOpen(false)}
             onNavigate={setActiveTab}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
           />
+          <KeyboardShortcutsModal
+            open={shortcutsOpen}
+            onClose={() => setShortcutsOpen(false)}
+          />
+          <CompanionReminderOverlay onNavigate={setActiveTab} />
         </>
       )}
 

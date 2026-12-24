@@ -124,7 +124,7 @@ export const MonthlyBudgetsCard: React.FC<MonthlyBudgetsCardProps> = ({
           </div>
         ) : (
           <p className="text-sm py-2" style={{ color: 'var(--muted)' }}>
-            Set monthly caps per expense category to track your {monthLabel(ym)} spending.
+            No budgets
           </p>
         )}
       </section>
@@ -133,7 +133,6 @@ export const MonthlyBudgetsCard: React.FC<MonthlyBudgetsCardProps> = ({
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title="Monthly spending budgets"
-        subtitle="Leave a category blank or 0 to remove its cap."
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleSave} className="flex flex-col gap-3">

@@ -1,21 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   BookOpen,
   CalendarClock,
+  CalendarRange,
   Compass,
+  Loader2,
   NotebookPen,
+  Play,
   Trash2,
   Wallet,
 } from 'lucide-react';
 import type { CalendarEvent, TabId } from '../types/softhour';
+import { TASK_QUADRANTS } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
 import {
   entriesForMonth,
-  entryYourExpense,
-  fmtCurrency,
+  inferTaskQuadrant,
   monthKeyOf,
+  sortUrgentOpenTasks,
   todayKey,
 } from '../utils/helpers';
 import { expandCalendarEvents, formatTime12, getCalendarLabel } from '../utils/calendar';
@@ -34,19 +38,28 @@ import {
   MiniLibraryRack,
   MiniVisionGraph,
 } from '../components/TodayMiniVisuals';
-import { BookReaderOverlay } from '../components/BookReaderOverlay';
 import { CalendarEventModal, type EventModalSeed } from '../components/CalendarEventModal';
 import { SleepTrackerCard } from '../components/SleepTrackerCard';
 import { calmSpring, snappySpring } from '../components/MotionPrimitives';
-import { HeaderActions, HeaderPrimaryButton, HeaderSubtitle } from '../components/HeaderSlot';
+import { HeaderActions, HeaderGhostButton, HeaderPrimaryButton } from '../components/HeaderSlot';
+
+const BookReaderOverlay = React.lazy(() =>
+  import('../components/BookReaderOverlay').then((m) => ({
+    default: m.BookReaderOverlay,
+  }))
+);
 
 export const TaskRowItem: React.FC<{
   id: string;
   text: string;
   done: boolean;
+  metaLabel?: string;
+  isOverdue?: boolean;
+  isFocusing?: boolean;
+  onFocus?: (id: string) => void;
   onToggle: (id: string) => void;
   onDelete: (id: string) => void;
-}> = ({ id, text, done, onToggle, onDelete }) => (
+}> = ({ id, text, done, metaLabel, isOverdue, isFocusing, onFocus, onToggle, onDelete }) => (
   <motion.div
     layout
     initial={{ opacity: 0, y: 8 }}
@@ -78,16 +91,38 @@ export const TaskRowItem: React.FC<{
         />
       </svg>
     </motion.button>
-    <span
-      className="flex-1 min-w-0 text-sm transition-all duration-200 truncate"
-      style={{
-        color: done ? 'var(--muted)' : 'var(--text)',
-        textDecoration: done ? 'line-through' : 'none',
-        opacity: done ? 0.65 : 1,
-      }}
-    >
-      {text}
-    </span>
+    <div className="flex-1 min-w-0">
+      <div
+        className="text-sm transition-all duration-200 truncate"
+        style={{
+          color: done ? 'var(--muted)' : 'var(--text)',
+          textDecoration: done ? 'line-through' : 'none',
+          opacity: done ? 0.65 : 1,
+        }}
+      >
+        {text}
+      </div>
+      {metaLabel && !done && (
+        <div
+          className="text-[11px] font-mono-num truncate mt-0.5"
+          style={{ color: isOverdue ? 'var(--bad)' : 'var(--muted)' }}
+        >
+          {metaLabel}
+        </div>
+      )}
+    </div>
+    {!done && onFocus && (
+      <button
+        type="button"
+        onClick={() => onFocus(id)}
+        title={isFocusing ? 'Active focus session' : `Start focus sprint for "${text}"`}
+        aria-label={`Focus on "${text}"`}
+        className="soft-btn-ghost !p-1.5"
+        style={{ color: isFocusing ? 'var(--accent)' : 'var(--muted)' }}
+      >
+        <Play className="h-3.5 w-3.5 fill-current" />
+      </button>
+    )}
     <button
       type="button"
       onClick={() => onDelete(id)}
@@ -121,6 +156,10 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
     updateBookRead,
     addJournal,
     openFinanceModal,
+    openWeeklyReview,
+    focusTimer,
+    startFocusSession,
+    openFocusModal,
     toast,
   } = useSoftHour();
 
@@ -176,7 +215,7 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
       })),
   ].sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
 
-  const allOpenTasks = state.tasks.filter((t) => !t.done);
+  const allOpenTasks = sortUrgentOpenTasks(state.tasks, today);
   const openTasks = allOpenTasks.slice(0, 3);
   const extraTasksCount = Math.max(0, allOpenTasks.length - openTasks.length);
 
@@ -184,24 +223,6 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
   const moodVal = state.mood[today] || 0;
   const todayPages = state.readingLog?.[today] || 0;
   const monthFinanceEntries = entriesForMonth(state.finances, currentMonth);
-
-  const todayFinanceTotals = state.finances.reduce(
-    (acc, f) => {
-      if (f.date !== today) return acc;
-      if (f.type === 'income') acc.inc += Number(f.amount) || 0;
-      else if (f.type === 'expense') acc.exp += entryYourExpense(f);
-      return acc;
-    },
-    { inc: 0, exp: 0 }
-  );
-
-  const todayFinanceSubtitle =
-    todayFinanceTotals.inc > 0 || todayFinanceTotals.exp > 0
-      ? `Today +${fmtCurrency(todayFinanceTotals.inc, state.currency)} · −${fmtCurrency(
-          todayFinanceTotals.exp,
-          state.currency
-        )}`
-      : '';
 
   const handleQuickAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -240,8 +261,13 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
         isDark={isDarkTheme}
       />
       <div className="relative z-[1] flex flex-col gap-5">
-      {todayFinanceSubtitle && <HeaderSubtitle text={todayFinanceSubtitle} />}
       <HeaderActions>
+        <HeaderGhostButton
+          label="Weekly review"
+          icon={<CalendarRange className="h-3.5 w-3.5" />}
+          onClick={openWeeklyReview}
+          title="Open 7-day Weekly Review"
+        />
         <HeaderPrimaryButton
           label="Finance"
           icon={<Wallet className="h-3.5 w-3.5" />}
@@ -287,7 +313,7 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
             </div>
           ) : (
             <p className="text-sm py-2" style={{ color: 'var(--muted)' }}>
-              No habits yet.
+              No habits
             </p>
           )}
         </section>
@@ -358,9 +384,6 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
           <section className="soft-card p-4 sm:col-span-2 lg:col-span-1 flex flex-col justify-center gap-2.5 lg:flex-1">
             <div className="flex items-center justify-between gap-2 px-0.5">
               <h2 className="section-label">Sleep</h2>
-              <span className="text-[11px] font-mono-num" style={{ color: 'var(--muted)' }}>
-                Drag arc
-              </span>
             </div>
             <SleepTrackerCard
               compact
@@ -405,35 +428,52 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
           </div>
           {openTasks.length > 0 ? (
             <AnimatePresence mode="popLayout">
-              {openTasks.map((t) => (
-                <TaskRowItem
-                  key={t.id}
-                  id={t.id}
-                  text={t.text}
-                  done={t.done}
-                  onToggle={toggleTask}
-                  onDelete={(id) =>
-                    requestConfirm({
-                      title: 'Delete task?',
-                      message: `Remove "${t.text}" from your tasks?`,
-                      confirmLabel: 'Delete',
-                      destructive: true,
-                      onConfirm: () => deleteTask(id),
-                    })
-                  }
-                />
-              ))}
+              {openTasks.map((t) => {
+                const quad = TASK_QUADRANTS.find((q) => q.id === inferTaskQuadrant(t));
+                const isOverdue = Boolean(t.deadlineDate && t.deadlineDate < today);
+                const dueLabel =
+                  t.deadlineDate === today
+                    ? `Today${t.deadlineTime ? ` · ${formatTime12(t.deadlineTime)}` : ''}`
+                    : t.deadlineDate
+                    ? `${isOverdue ? 'Overdue · ' : ''}${t.deadlineDate}${
+                        t.deadlineTime ? ` · ${formatTime12(t.deadlineTime)}` : ''
+                      }`
+                    : quad?.label || '';
+                const isFocusing = focusTimer.active && focusTimer.activeTaskId === t.id;
+                return (
+                  <TaskRowItem
+                    key={t.id}
+                    id={t.id}
+                    text={t.text}
+                    done={t.done}
+                    metaLabel={dueLabel}
+                    isOverdue={isOverdue}
+                    isFocusing={isFocusing}
+                    onFocus={(taskId) => {
+                      if (isFocusing) openFocusModal();
+                      else startFocusSession({ taskId, minutes: 25, mode: 'focus' });
+                    }}
+                    onToggle={toggleTask}
+                    onDelete={(id) =>
+                      requestConfirm({
+                        title: 'Delete task?',
+                        message: `Remove "${t.text}" from your tasks?`,
+                        confirmLabel: 'Delete',
+                        destructive: true,
+                        onConfirm: () => deleteTask(id),
+                      })
+                    }
+                  />
+                );
+              })}
             </AnimatePresence>
           ) : (
             <p className="text-sm py-3" style={{ color: 'var(--muted)' }}>
-              All clear for now.
+              No tasks
             </p>
           )}
           {onNavigate && (extraTasksCount > 0 || allOpenTasks.length > 0) && (
-            <div className="mt-2 pt-2.5 border-t flex items-center justify-between text-xs" style={{ borderColor: 'var(--border)' }}>
-              <span style={{ color: 'var(--muted)' }}>
-                {extraTasksCount > 0 ? `+${extraTasksCount} more open` : 'Showing all open'}
-              </span>
+            <div className="mt-2 pt-2.5 border-t flex items-center justify-end text-xs" style={{ borderColor: 'var(--border)' }}>
               <button
                 type="button"
                 onClick={() => onNavigate('tasks')}
@@ -559,7 +599,7 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
           ) : (
             <div className="flex items-center gap-2.5 py-3 text-sm" style={{ color: 'var(--muted)' }}>
               <CalendarClock className="h-4.5 w-4.5 opacity-60 shrink-0" />
-              <span>No events or deadlines today</span>
+              <span>No events</span>
             </div>
           )}
         </section>
@@ -689,9 +729,6 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
             center={state.visionCenter}
             onOpenVision={() => onNavigate?.('vision')}
           />
-          <div className="text-[11px] font-mono-num" style={{ color: 'var(--muted)' }}>
-            {state.vision.length} linked {state.vision.length === 1 ? 'node' : 'nodes'} · {state.visionCenter?.name || 'My Life'}
-          </div>
         </section>
       </div>
 
@@ -703,10 +740,24 @@ export const TodayView: React.FC<{ onNavigate?: (tab: TabId) => void }> = ({ onN
         onSaveNote={handleSaveMoodNote}
       />
 
-      <BookReaderOverlay
-        book={activeBook}
-        onClose={() => setOpenBookId(null)}
-      />
+      {activeBook && (
+        <Suspense
+          fallback={
+            <div
+              className="fixed inset-0 z-[125] flex flex-col items-center justify-center gap-3 text-white/85"
+              style={{ background: 'rgba(8, 10, 18, 0.84)' }}
+            >
+              <Loader2 className="h-6 w-6 animate-spin" />
+              <span className="text-xs font-medium">Opening reader…</span>
+            </div>
+          }
+        >
+          <BookReaderOverlay
+            book={activeBook}
+            onClose={() => setOpenBookId(null)}
+          />
+        </Suspense>
+      )}
 
       <CalendarEventModal
         seed={liveEventModalSeed}

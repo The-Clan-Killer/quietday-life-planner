@@ -31,7 +31,6 @@ import {
 import {
   HeaderActions,
   HeaderPrimaryButton,
-  HeaderSubtitle,
 } from '../components/HeaderSlot';
 
 export const ProfileView: React.FC = () => {
@@ -105,8 +104,8 @@ export const ProfileView: React.FC = () => {
         updateProfile({ avatar: compressed });
         toast('Profile picture updated', 'good');
       }
-    } catch {
-      toast('Could not load image', 'warn');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not load image', 'warn');
     }
   };
 
@@ -196,7 +195,6 @@ export const ProfileView: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-5">
-      <HeaderSubtitle text={`Lv ${lv} · ${state.xp} XP`} />
       <HeaderActions>
         <HeaderPrimaryButton
           label="Edit profile"
@@ -209,7 +207,7 @@ export const ProfileView: React.FC = () => {
       <input
         ref={fileRef}
         type="file"
-        accept="image/*"
+        accept="image/png,image/jpeg,image/webp,image/gif"
         onChange={handleFileChange}
         className="hidden"
       />
@@ -268,35 +266,32 @@ export const ProfileView: React.FC = () => {
               className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight break-words"
               style={{ color: 'var(--text)', textWrap: 'balance' }}
             >
-              {profileName || 'Set your name'}
+              {profileName || 'Profile'}
             </h2>
 
-            {profileMotto ? (
+            {profileMotto && (
               <p
                 className="mt-1.5 text-sm sm:text-base italic font-medium"
                 style={{ color: 'var(--accent)' }}
               >
                 “{profileMotto}”
               </p>
-            ) : (
-              <p className="mt-1.5 text-sm italic" style={{ color: 'var(--muted)' }}>
-                Add a personal motto to guide your days.
-              </p>
             )}
 
-            <p
-              className="mt-3 text-sm leading-relaxed max-w-[65ch]"
-              style={{ color: profileBio ? 'var(--text)' : 'var(--muted)' }}
-            >
-              {profileBio ||
-                'Click Edit profile to write a short bio, choose a motto, and personalize your greeting on Today.'}
-            </p>
+            {profileBio && (
+              <p
+                className="mt-3 text-sm leading-relaxed max-w-[65ch]"
+                style={{ color: 'var(--text)' }}
+              >
+                {profileBio}
+              </p>
+            )}
           </div>
         </div>
       </motion.section>
 
       {/* Level & XP Progress */}
-      <section className="soft-card p-5 sm:p-6 flex flex-col gap-3">
+      <section className="soft-card p-5 sm:p-6 flex flex-col gap-3 select-none">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-2.5">
             <h2 className="section-label">Progress</h2>
@@ -366,7 +361,7 @@ export const ProfileView: React.FC = () => {
                 style={{ borderColor: 'var(--border)' }}
               >
                 <div
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-xl transition-all"
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-xl transition-all select-none"
                   style={{
                     background: unlocked ? 'var(--accent-soft)' : 'var(--surface-2)',
                     filter: unlocked ? 'none' : 'grayscale(1)',
@@ -384,7 +379,7 @@ export const ProfileView: React.FC = () => {
                 </div>
                 {unlocked && (
                   <span
-                    className="grid h-5.5 w-5.5 shrink-0 place-items-center rounded-full text-white"
+                    className="grid h-5.5 w-5.5 shrink-0 place-items-center rounded-full text-white select-none"
                     style={{ background: 'var(--good)' }}
                     aria-label="Unlocked"
                   >
@@ -402,7 +397,6 @@ export const ProfileView: React.FC = () => {
         open={editOpen}
         onClose={() => setEditOpen(false)}
         title="Edit profile"
-        subtitle="Saved privately on this device."
         maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleSave} className="flex flex-col gap-4">

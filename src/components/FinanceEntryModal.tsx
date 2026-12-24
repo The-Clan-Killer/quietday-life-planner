@@ -4,7 +4,7 @@ import { Plus, Trash2, X } from 'lucide-react';
 import type { FinanceType } from '../types/softhour';
 import { FIN_TYPES } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
-import { entryTypeLabel, getCurrencyMeta, todayKey } from '../utils/helpers';
+import { entryTypeLabel, getCurrencyMeta, todayKey, uid } from '../utils/helpers';
 import { calmSpring, softEase } from './MotionPrimitives';
 import { SearchableSelect } from './SearchableSelect';
 import type { SelectOption } from './SearchableSelect';
@@ -227,18 +227,13 @@ export const FinanceEntryModal: React.FC = () => {
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-3 mb-4">
-              <div>
-                <h2
-                  id="finance-modal-title"
-                  className="font-display text-lg font-bold tracking-tight"
-                  style={{ color: 'var(--text)' }}
-                >
-                  Add Finance Entry
-                </h2>
-                <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-                  Search any dropdown or type a new name to create it inline.
-                </p>
-              </div>
+              <h2
+                id="finance-modal-title"
+                className="font-display text-lg font-bold tracking-tight"
+                style={{ color: 'var(--text)' }}
+              >
+                Add Finance Entry
+              </h2>
               <button
                 type="button"
                 onClick={closeFinanceModal}
@@ -528,7 +523,7 @@ export const FinanceEntryModal: React.FC = () => {
                         onClick={() =>
                           setSplits((prev) => [
                             ...prev,
-                            { id: Math.random().toString(36).slice(2, 8), person: '', amount: '' },
+                            { id: uid(), person: '', amount: '' },
                           ])
                         }
                         className="inline-flex items-center gap-1 text-xs font-semibold cursor-pointer"

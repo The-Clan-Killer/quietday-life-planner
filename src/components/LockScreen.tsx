@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Eye, EyeOff, HelpCircle, Lock, RotateCcw } from 'lucide-react';
 import { useSoftHour } from '../store/useSoftHour';
+import { MAX_LOCK_PASSWORD_LENGTH } from '../utils/lockCrypto';
 import { calmSpring, softEase } from './MotionPrimitives';
 
 const BrandSunMark: React.FC = () => (
@@ -29,13 +30,14 @@ const BrandSunMark: React.FC = () => (
 );
 
 export const LockScreen: React.FC = () => {
-  const { state, isLocked, unlockApp, requestConfirm, resetAll } = useSoftHour();
+  const { state, isLocked, lockCooldownSec, unlockApp, requestConfirm, resetAll } = useSoftHour();
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
   const [showHint, setShowHint] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
+  const [cooldownSec, setCooldownSec] = useState(lockCooldownSec);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -43,23 +45,38 @@ export const LockScreen: React.FC = () => {
       setPassword('');
       setError('');
       setShowHint(false);
+      if (lockCooldownSec > 0) {
+        setCooldownSec((prev) => Math.max(prev, lockCooldownSec));
+      }
       window.setTimeout(() => inputRef.current?.focus(), 120);
+    } else {
+      setCooldownSec(0);
     }
-  }, [isLocked]);
+  }, [isLocked, lockCooldownSec]);
+
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const t = window.setTimeout(() => setCooldownSec((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldownSec]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (checking) return;
+    if (checking || cooldownSec > 0) return;
     setChecking(true);
     const res = await unlockApp(password);
     setChecking(false);
     if (!res.ok) {
+      if (res.retryAfterSec && res.retryAfterSec > 0) {
+        setCooldownSec(res.retryAfterSec);
+      }
       setError(res.error || 'Incorrect password.');
       setShakeKey((k) => k + 1);
       inputRef.current?.select();
     } else {
       setPassword('');
       setError('');
+      setCooldownSec(0);
     }
   };
 
@@ -116,9 +133,6 @@ export const LockScreen: React.FC = () => {
             >
               Quiet<span style={{ color: 'var(--accent)' }}>Day</span>
             </h1>
-            <p className="mt-1.5 text-sm" style={{ color: 'var(--muted)' }}>
-              Enter your password to unlock your planner.
-            </p>
 
             <form onSubmit={handleSubmit} className="w-full mt-5 flex flex-col gap-3 text-left">
               <div className="relative">
@@ -135,6 +149,7 @@ export const LockScreen: React.FC = () => {
                     if (error) setError('');
                   }}
                   placeholder="Password"
+                  maxLength={MAX_LOCK_PASSWORD_LENGTH}
                   autoComplete="current-password"
                   className="soft-input w-full !pl-9 !pr-10"
                 />
@@ -149,19 +164,23 @@ export const LockScreen: React.FC = () => {
                 </button>
               </div>
 
-              {error && (
+              {(error || cooldownSec > 0) && (
                 <p className="text-xs font-medium text-center" style={{ color: 'var(--bad)' }}>
-                  {error}
+                  {cooldownSec > 0 ? `Wait ${cooldownSec}s before trying again.` : error}
                 </p>
               )}
 
               <motion.button
                 type="submit"
                 whileTap={{ scale: 0.97 }}
-                disabled={checking}
-                className="soft-btn-primary w-full !py-2.5 justify-center font-semibold"
+                disabled={checking || cooldownSec > 0}
+                className="soft-btn-primary w-full !py-2.5 justify-center font-semibold disabled:opacity-60"
               >
-                {checking ? 'Checking…' : 'Unlock'}
+                {checking
+                  ? 'Checking…'
+                  : cooldownSec > 0
+                  ? `Wait ${cooldownSec}s`
+                  : 'Unlock'}
               </motion.button>
             </form>
 

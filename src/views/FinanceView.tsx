@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDownLeft,
@@ -38,7 +38,6 @@ import { MonthlyBudgetsCard } from '../components/MonthlyBudgetsCard';
 import {
   HeaderActions,
   HeaderPrimaryButton,
-  HeaderSubtitle,
   HeaderTitle,
   HeaderViewSwitcher,
 } from '../components/HeaderSlot';
@@ -49,6 +48,8 @@ export const FinanceView: React.FC = () => {
     deleteFinance,
     setBudget,
     setCurrency,
+    navigationTarget,
+    clearNavigationTarget,
     requestConfirm,
     openFinanceModal,
   } = useSoftHour();
@@ -62,6 +63,19 @@ export const FinanceView: React.FC = () => {
   const [txQuery, setTxQuery] = useState('');
   const [txType, setTxType] = useState<FinanceType | 'all'>('all');
   const [txScope, setTxScope] = useState<'month' | 'all'>('all');
+
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tab !== 'finance' || navigationTarget.kind !== 'finance') {
+      return;
+    }
+    const { id, date, query } = navigationTarget;
+    clearNavigationTarget(id);
+    if (date && date.length >= 7) setYm(date.slice(0, 7));
+    setMode('transactions');
+    setTxScope('all');
+    setTxType('all');
+    setTxQuery(query || date || '');
+  }, [clearNavigationTarget, navigationTarget]);
 
   const stepMonth = (delta: number) => {
     setDirection(delta);
@@ -194,9 +208,6 @@ export const FinanceView: React.FC = () => {
   return (
     <div className="flex flex-col gap-4">
       <HeaderTitle text={mode === 'transactions' ? 'All Transactions' : 'Finance'} />
-      <HeaderSubtitle
-        text={mode === 'transactions' ? `${filteredTx.length} shown` : monthLabel(ym)}
-      />
       <HeaderViewSwitcher
         ariaLabel="Finance view mode"
         value={mode}
@@ -326,7 +337,7 @@ export const FinanceView: React.FC = () => {
               <AnimatePresence mode="popLayout">{filteredTx.map(renderEntryRow)}</AnimatePresence>
             ) : (
               <p className="text-sm py-4 text-center" style={{ color: 'var(--muted)' }}>
-                No matching transactions found.
+                No transactions
               </p>
             )}
           </section>
@@ -427,8 +438,7 @@ export const FinanceView: React.FC = () => {
                   </div>
                 </div>
                 <p className="mt-3 text-xs leading-relaxed font-mono-num" style={{ color: 'var(--muted)' }}>
-                  Balance-sheet moves (excluded from income/expense) · Investment{' '}
-                  {fmtCurrency(totals.investment, currency)} · Loan given{' '}
+                  Investment {fmtCurrency(totals.investment, currency)} · Loan given{' '}
                   {fmtCurrency(totals.loanGiven, currency)} · Loan taken{' '}
                   {fmtCurrency(totals.loanTaken, currency)} · Transfers{' '}
                   {fmtCurrency(totals.transfer, currency)}
@@ -511,7 +521,7 @@ export const FinanceView: React.FC = () => {
                 ))
               ) : (
                 <p className="text-sm py-2" style={{ color: 'var(--muted)' }}>
-                  Nothing owed to you
+                  None
                 </p>
               )}
             </section>
@@ -538,7 +548,7 @@ export const FinanceView: React.FC = () => {
                 ))
               ) : (
                 <p className="text-sm py-2" style={{ color: 'var(--muted)' }}>
-                  Nothing owed by you
+                  None
                 </p>
               )}
             </section>

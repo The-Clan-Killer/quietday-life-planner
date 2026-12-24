@@ -147,7 +147,7 @@ export const FloatingXpBursts: React.FC = () => {
             animate={{ opacity: 1, y: -6, scale: 1 }}
             exit={{ opacity: 0, y: -26, scale: 0.92 }}
             transition={{ duration: 0.85, ease: softEase }}
-            className="flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold shadow-sm font-mono-num"
+            className="flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold shadow-sm font-mono-num select-none"
             style={{
               background: 'var(--accent)',
               color: '#fff',

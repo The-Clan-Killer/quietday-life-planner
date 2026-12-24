@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Lock, Settings, User } from 'lucide-react';
+import { Keyboard, Lock, Settings, User } from 'lucide-react';
 import type { TabId } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
 import { isSafeImageUrl, levelFromXP } from '../utils/helpers';
@@ -9,11 +9,13 @@ import { AnimatedProgressBar, calmSpring } from './MotionPrimitives';
 interface HeaderProfileMenuProps {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
+  onOpenShortcuts: () => void;
 }
 
 export const HeaderProfileMenu: React.FC<HeaderProfileMenuProps> = ({
   activeTab,
   onSelectTab,
+  onOpenShortcuts,
 }) => {
   const { state, lockApp } = useSoftHour();
   const [open, setOpen] = useState(false);
@@ -89,7 +91,7 @@ export const HeaderProfileMenu: React.FC<HeaderProfileMenuProps> = ({
   };
 
   return (
-    <div ref={wrapRef} className="relative shrink-0">
+    <div ref={wrapRef} className="relative shrink-0 select-none">
       <motion.button
         type="button"
         whileHover={{ scale: 1.05 }}
@@ -117,7 +119,7 @@ export const HeaderProfileMenu: React.FC<HeaderProfileMenuProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.97 }}
             transition={{ ...calmSpring, duration: 0.18 }}
-            className="soft-card absolute right-0 top-[calc(100%+8px)] z-50 w-60 p-3 shadow-xl flex flex-col gap-2.5"
+            className="soft-card absolute right-0 top-[calc(100%+8px)] z-50 w-60 p-3 shadow-xl flex flex-col gap-2.5 select-none"
             style={{ background: 'var(--card)' }}
           >
             {/* Account & XP summary */}
@@ -175,6 +177,30 @@ export const HeaderProfileMenu: React.FC<HeaderProfileMenuProps> = ({
               >
                 <Settings className="h-4 w-4 shrink-0" />
                 <span>Settings</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenShortcuts();
+                }}
+                className="flex items-center gap-2.5 w-full rounded-lg px-2.5 py-2 text-sm font-medium text-left cursor-pointer transition-colors hover:bg-[var(--surface-2)]"
+                style={{ color: 'var(--text)' }}
+              >
+                <Keyboard className="h-4 w-4 shrink-0" />
+                <span>Keyboard shortcuts</span>
+                <kbd
+                  className="ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded border font-mono text-[10px] font-semibold"
+                  style={{
+                    background: 'var(--surface-2)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--muted)',
+                  }}
+                >
+                  ?
+                </kbd>
               </button>
 
               {appLockEnabled && (

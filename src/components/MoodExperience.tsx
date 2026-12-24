@@ -400,17 +400,12 @@ export const MoodCheckInModal: React.FC<{
               {mood.emoji}
             </motion.span>
           </div>
-          <div>
-            <h3
-              className="font-display text-2xl font-extrabold tracking-tight"
-              style={{ color: mood.accent }}
-            >
-              Feeling {mood.label}
-            </h3>
-            <p className="mt-1.5 text-sm leading-relaxed max-w-xs mx-auto" style={{ color: 'var(--muted)' }}>
-              {mood.message}
-            </p>
-          </div>
+          <h3
+            className="font-display text-2xl font-extrabold tracking-tight"
+            style={{ color: mood.accent }}
+          >
+            Feeling {mood.label}
+          </h3>
         </div>
 
         {/* Quick mood switcher inside the pop-up */}
@@ -446,7 +441,7 @@ export const MoodCheckInModal: React.FC<{
             className="text-xs font-medium"
             style={{ color: 'var(--muted)' }}
           >
-            Add a note to Journal · optional
+            Note
           </label>
           <textarea
             id="mood-checkin-note"
@@ -456,9 +451,6 @@ export const MoodCheckInModal: React.FC<{
             rows={3}
             className="soft-input w-full resize-none text-sm leading-relaxed"
           />
-          <span className="text-[11px]" style={{ color: 'var(--muted)' }}>
-            Saved notes are tagged #mood and #{mood.tag} for your Journal archive.
-          </span>
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-1">

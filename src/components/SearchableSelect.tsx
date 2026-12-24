@@ -280,7 +280,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
               {filtered.length === 0 && !showCreate && (
                 <div className="px-3 py-3 text-center text-xs" style={{ color: 'var(--muted)' }}>
-                  No matching options
+                  No matches
                 </div>
               )}
             </div>

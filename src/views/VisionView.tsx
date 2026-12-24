@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Edit2, Link2, Plus, Target, Trash2, Upload, User } from 'lucide-react';
 import type { VisionItem } from '../types/softhour';
@@ -18,7 +18,6 @@ import {
   HeaderActions,
   HeaderGhostButton,
   HeaderPrimaryButton,
-  HeaderSubtitle,
   HeaderTitle,
   HeaderViewSwitcher,
 } from '../components/HeaderSlot';
@@ -65,6 +64,8 @@ export const VisionView: React.FC = () => {
     updateVision,
     updateVisionCenter,
     deleteVision,
+    navigationTarget,
+    clearNavigationTarget,
     requestConfirm,
     toast,
   } = useSoftHour();
@@ -72,6 +73,15 @@ export const VisionView: React.FC = () => {
   // Tab switcher: tracked Goals vs radial Vision Board
   const [visionTab, setVisionTab] = useState<'goals' | 'board'>('goals');
   const [createGoalOpen, setCreateGoalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tab !== 'vision' || navigationTarget.kind !== 'vision') {
+      return;
+    }
+    const { id, query } = navigationTarget;
+    clearNavigationTarget(id);
+    setVisionTab(query === 'board' ? 'board' : 'goals');
+  }, [clearNavigationTarget, navigationTarget]);
 
   // Editor modal state
   const [modalMode, setModalMode] = useState<'closed' | 'center' | 'add' | 'edit'>('closed');
@@ -115,11 +125,15 @@ export const VisionView: React.FC = () => {
     if (!file) return;
     try {
       const compressed = await compressImageFile(file, 480, 0.8);
+      if (!isSafeImageUrl(compressed)) {
+        toast('Could not use that image', 'warn');
+        return;
+      }
       setDraftImageData(compressed);
       setDraftUrl('');
       toast('Image loaded', 'good');
-    } catch {
-      toast('Could not load image', 'warn');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not load image', 'warn');
     }
     e.target.value = '';
   };
@@ -424,13 +438,6 @@ export const VisionView: React.FC = () => {
   return (
     <div className="flex flex-col gap-4">
       <HeaderTitle text={visionTab === 'goals' ? "Where you're headed" : 'Vision board'} />
-      <HeaderSubtitle
-        text={
-          visionTab === 'goals'
-            ? `${(state.visionGoals || []).length} tracked ${(state.visionGoals || []).length === 1 ? 'goal' : 'goals'}`
-            : `${state.vision.length} linked ${state.vision.length === 1 ? 'node' : 'nodes'}`
-        }
-      />
       <HeaderViewSwitcher
         ariaLabel="Vision sections"
         value={visionTab}
@@ -573,10 +580,11 @@ export const VisionView: React.FC = () => {
                         : 'Edit center name and photo'
                     }
                   >
-                    {node.imageSrc ? (
+                    {node.imageSrc && isSafeImageUrl(node.imageSrc) ? (
                       <img
                         src={node.imageSrc}
                         alt={node.label}
+                        referrerPolicy="no-referrer"
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -649,7 +657,7 @@ export const VisionView: React.FC = () => {
                   title={nodeTooltip}
                 >
                   <div className="relative h-16 w-full grid place-items-center overflow-hidden" style={{ background: 'var(--surface-2)' }}>
-                    {node.imageSrc ? (
+                    {node.imageSrc && isSafeImageUrl(node.imageSrc) ? (
                       <img
                         src={node.imageSrc}
                         alt={node.label}
@@ -744,9 +752,6 @@ export const VisionView: React.FC = () => {
             );
           })}
         </div>
-        <p className="text-xs text-center mt-2" style={{ color: 'var(--muted)' }}>
-          Nodes and threads softly brighten from cool muted to golden as goals progress. Hover any node to link a goal, add sub-threads, or edit.
-        </p>
       </section>
       )}
 
@@ -755,7 +760,6 @@ export const VisionView: React.FC = () => {
         open={modalMode !== 'closed'}
         onClose={() => setModalMode('closed')}
         title={modalTitle}
-        subtitle="Upload an image from your device or paste a URL."
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleSave} className="flex flex-col gap-3.5">
@@ -763,27 +767,44 @@ export const VisionView: React.FC = () => {
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className={`h-22 w-22 shrink-0 border-2 border-dashed flex flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden bg-cover bg-center ${
+              className={`h-22 w-22 shrink-0 border-2 border-dashed flex flex-col items-center justify-center gap-1 cursor-pointer overflow-hidden ${
                 modalMode === 'center' ? 'rounded-full' : 'rounded-2xl'
               }`}
               style={{
                 borderColor: 'var(--border)',
-                backgroundImage:
-                  draftImageData || (isSafeImageUrl(draftUrl) ? draftUrl : '')
-                    ? `url(${draftImageData || draftUrl})`
-                    : undefined,
                 backgroundColor: 'var(--surface-2)',
                 color: 'var(--muted)',
               }}
             >
-              {!draftImageData && !isSafeImageUrl(draftUrl) && (
-                <>
-                  <Upload className="h-4 w-4" />
-                  <span className="text-[10px] font-medium">Upload</span>
-                </>
-              )}
+              {(() => {
+                const previewSrc =
+                  draftImageData && isSafeImageUrl(draftImageData)
+                    ? draftImageData
+                    : isSafeImageUrl(draftUrl)
+                    ? draftUrl.trim()
+                    : '';
+                return previewSrc ? (
+                  <img
+                    src={previewSrc}
+                    alt="Preview"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <>
+                    <Upload className="h-4 w-4" />
+                    <span className="text-[10px] font-medium">Upload</span>
+                  </>
+                );
+              })()}
             </button>
-            <input ref={fileRef} type="file" accept="image/*" onChange={handleFilePick} hidden />
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              onChange={handleFilePick}
+              hidden
+            />
             <div className="flex-1 min-w-0 flex flex-col gap-2">
               <input
                 value={draftName}

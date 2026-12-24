@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronDown,
@@ -9,16 +9,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { JournalEntry } from '../types/softhour';
+import type { JournalEntry, JournalFontId } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
 import { monthKeyOf, monthLabel } from '../utils/helpers';
 import { extractHashtags } from '../utils/mediaUtils';
 import { AnimatedModal, calmSpring, softEase } from '../components/MotionPrimitives';
-import { getJournalFontDef, JournalFontSelect } from '../components/JournalFontSelect';
+import { getJournalFontDef, getJournalFontStyle, JournalFontSelect } from '../components/JournalFontSelect';
 import {
   HeaderActions,
   HeaderPrimaryButton,
-  HeaderSubtitle,
   HeaderViewSwitcher,
 } from '../components/HeaderSlot';
 
@@ -155,12 +154,8 @@ const ConstellationOfThought: React.FC<{
 
       {nodes.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 text-center">
-          <p className="text-sm text-white/80">
-            Add <span className="font-mono text-indigo-300">#hashtags</span> inside your journal
-            entries to grow your sky.
-          </p>
-          <p className="text-xs text-white/50 mt-1">
-            Reusing the same hashtag makes its star brighter and larger.
+          <p className="text-sm text-white/75">
+            No tags
           </p>
         </div>
       ) : (
@@ -259,13 +254,22 @@ const ConstellationOfThought: React.FC<{
 };
 
 export const JournalView: React.FC = () => {
-  const { state, addJournal, updateJournalEntry, deleteJournalEntry, requestConfirm, toast } =
-    useSoftHour();
+  const {
+    state,
+    addJournal,
+    updateJournalEntry,
+    deleteJournalEntry,
+    navigationTarget,
+    clearNavigationTarget,
+    requestConfirm,
+    toast,
+  } = useSoftHour();
 
   const [activeTab, setActiveTab] = useState<JournalTab>('overview');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<JournalEntry | null>(null);
   const [entryText, setEntryText] = useState('');
+  const [entryFont, setEntryFont] = useState<JournalFontId | undefined>(undefined);
   const [showReset, setShowReset] = useState(false);
   const [sr1, setSr1] = useState('');
   const [sr2, setSr2] = useState('');
@@ -274,12 +278,19 @@ export const JournalView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
 
-  const activeFont = getJournalFontDef(state.journalFont);
-  const journalFontStyle: React.CSSProperties = {
-    fontFamily: activeFont.family,
-    fontSize: activeFont.scale ? `${Math.round(14 * activeFont.scale)}px` : undefined,
-    lineHeight: activeFont.scale ? '1.65' : undefined,
-  };
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tab !== 'journal' || navigationTarget.kind !== 'journal') {
+      return;
+    }
+    const { id, date, query } = navigationTarget;
+    clearNavigationTarget(id);
+    setActiveTab('entries');
+    setSelectedTag(null);
+    setSelectedMonth(date ? monthKeyOf(date) : 'all');
+    setSearchQuery(date || query || '');
+  }, [clearNavigationTarget, navigationTarget]);
+
+  const composerFontStyle = getJournalFontStyle(entryFont, state.journalFont, 14, '1.65');
 
   const uniqueTags = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -332,6 +343,7 @@ export const JournalView: React.FC = () => {
   const openNewModal = () => {
     setEditingEntry(null);
     setEntryText('');
+    setEntryFont(undefined);
     setShowReset(false);
     setModalOpen(true);
   };
@@ -339,6 +351,7 @@ export const JournalView: React.FC = () => {
   const openEditModal = (entry: JournalEntry) => {
     setEditingEntry(entry);
     setEntryText(entry.text);
+    setEntryFont(entry.font);
     setShowReset(false);
     setModalOpen(true);
   };
@@ -350,11 +363,12 @@ export const JournalView: React.FC = () => {
       return;
     }
     if (editingEntry) {
-      updateJournalEntry(editingEntry.id, entryText);
+      updateJournalEntry(editingEntry.id, entryText, entryFont ?? null);
     } else {
-      addJournal(entryText, 5);
+      addJournal(entryText, 5, undefined, entryFont);
     }
     setEntryText('');
+    setEntryFont(undefined);
     setEditingEntry(null);
     setModalOpen(false);
   };
@@ -363,10 +377,11 @@ export const JournalView: React.FC = () => {
     const combined = `What went well: ${sr1.trim() || '—'}\nWhat can wait: ${
       sr2.trim() || '—'
     }\nWhat's next: ${sr3.trim() || '—'}`;
-    addJournal(combined, 15);
+    addJournal(combined, 15, undefined, entryFont);
     setSr1('');
     setSr2('');
     setSr3('');
+    setEntryFont(undefined);
     setShowReset(false);
     setModalOpen(false);
   };
@@ -389,9 +404,6 @@ export const JournalView: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-4">
-      <HeaderSubtitle
-        text={`${state.journal.length} ${state.journal.length === 1 ? 'entry' : 'entries'}`}
-      />
       <HeaderViewSwitcher
         ariaLabel="Journal sections"
         value={activeTab}
@@ -465,9 +477,6 @@ export const JournalView: React.FC = () => {
               <section className="soft-card p-5">
                 <div className="flex items-center justify-between mb-2.5">
                   <h2 className="section-label">Themes & hashtags</h2>
-                  <span className="text-xs" style={{ color: 'var(--muted)' }}>
-                    Click to filter Past Entries
-                  </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   {uniqueTags.slice(0, 14).map(([tag, count]) => (
@@ -590,6 +599,16 @@ export const JournalView: React.FC = () => {
                       <AnimatePresence mode="popLayout">
                         {entries.map((j) => {
                           const tags = extractHashtags(j.text);
+                          const entryFontStyle = getJournalFontStyle(
+                            j.font,
+                            state.journalFont,
+                            14,
+                            '1.65'
+                          );
+                          const customFontLabel =
+                            j.font && j.font !== state.journalFont
+                              ? getJournalFontDef(j.font).label
+                              : null;
                           return (
                             <motion.article
                               key={j.id}
@@ -609,6 +628,14 @@ export const JournalView: React.FC = () => {
                                   >
                                     {j.date}
                                   </span>
+                                  {customFontLabel && (
+                                    <span
+                                      className="text-xs"
+                                      style={{ color: 'var(--muted)' }}
+                                    >
+                                      · {customFontLabel}
+                                    </span>
+                                  )}
                                   {tags.map((t) => (
                                     <button
                                       key={t}
@@ -654,7 +681,7 @@ export const JournalView: React.FC = () => {
 
                               <p
                                 className="text-sm leading-relaxed whitespace-pre-line"
-                                style={{ color: 'var(--text)', ...journalFontStyle }}
+                                style={{ color: 'var(--text)', ...entryFontStyle }}
                               >
                                 {j.text}
                               </p>
@@ -669,9 +696,7 @@ export const JournalView: React.FC = () => {
             ) : (
               <section className="soft-card p-8 flex flex-col items-center justify-center text-center gap-3">
                 <p className="text-sm" style={{ color: 'var(--muted)' }}>
-                  {hasFilters
-                    ? 'No journal entries match your current search or filters.'
-                    : 'No journal entries yet. Start your archive with a quick reflection.'}
+                  {hasFilters ? 'No matches' : 'No entries'}
                 </p>
                 {hasFilters ? (
                   <button type="button" onClick={clearFilters} className="soft-btn-ghost text-xs">
@@ -696,16 +721,28 @@ export const JournalView: React.FC = () => {
           setEditingEntry(null);
         }}
         title={editingEntry ? `Edit entry · ${editingEntry.date}` : 'New journal entry'}
-        subtitle="Use #hashtags like #gratitude or #focus to grow your constellation."
       >
         <form onSubmit={handleSave} className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs" style={{ color: 'var(--muted)' }}>
+              {editingEntry ? editingEntry.date : 'Entry font'}
+            </span>
+            <JournalFontSelect
+              variant="surface"
+              size="xs"
+              value={entryFont}
+              onChange={setEntryFont}
+              allowDefaultOption
+              ariaLabel="Font for this entry"
+            />
+          </div>
           <textarea
             value={entryText}
             onChange={(e) => setEntryText(e.target.value)}
             placeholder="What's on your mind? Try adding #calm or #wins…"
             rows={6}
             className="soft-input w-full resize-y min-h-[140px]"
-            style={journalFontStyle}
+            style={composerFontStyle}
             autoFocus
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -765,9 +802,6 @@ export const JournalView: React.FC = () => {
                     <h3 className="font-display text-sm font-bold" style={{ color: 'var(--text)' }}>
                       Sunday Reset
                     </h3>
-                    <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-                      Three quick prompts. Take about 10 minutes.
-                    </p>
                   </div>
                   <textarea
                     value={sr1}

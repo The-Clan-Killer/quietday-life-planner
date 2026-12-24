@@ -242,19 +242,6 @@ export const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
           ? 'New task'
           : 'New event'
       }
-      subtitle={
-        mode === 'view'
-          ? isOccCompleted
-            ? `Completed · ${labelDef.name}`
-            : labelDef.name
-          : mode === 'edit'
-          ? activeEvent?.repeat && activeEvent.repeat !== 'none'
-            ? 'Changes apply to this recurring series.'
-            : 'Update time, label, or details.'
-          : isCreatingTask
-          ? 'Creates a task synced with your Tasks page.'
-          : 'Organize your schedule with labels, time, and repeats.'
-      }
       maxWidthClass="max-w-lg"
     >
       {mode === 'view' && activeEvent ? (

@@ -22,10 +22,20 @@ import {
 import type { CurrencyCode } from '../types/softhour';
 import { CURRENCIES, HERO_SCENES, HERO_SKY_MODES, THEMES } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
-import { fmtCurrency, isSafeImageUrl, resolveHeroSky } from '../utils/helpers';
+import {
+  MAX_BACKUP_FILE_BYTES,
+  fmtCurrency,
+  isSafeImageUrl,
+  resolveHeroSky,
+} from '../utils/helpers';
+import {
+  MAX_LOCK_HINT_LENGTH,
+  MAX_LOCK_PASSWORD_LENGTH,
+  MIN_NEW_LOCK_PASSWORD_LENGTH,
+} from '../utils/lockCrypto';
 import { HeroSceneArt } from '../components/HeroSceneArt';
+import { ReminderSettingsSection } from '../components/ReminderSettingsSection';
 import { AnimatedModal, snappySpring, softEase } from '../components/MotionPrimitives';
-import { HeaderSubtitle } from '../components/HeaderSlot';
 import { PWAInstallButton } from '../components/PWAControls';
 
 const ProfileShortcutCard: React.FC<{ onOpenProfile: () => void }> = ({ onOpenProfile }) => {
@@ -82,11 +92,13 @@ const ProfileShortcutCard: React.FC<{ onOpenProfile: () => void }> = ({ onOpenPr
               className="font-display text-base font-bold tracking-tight truncate"
               style={{ color: 'var(--text)' }}
             >
-              {savedName || 'Your profile'}
+              {savedName || 'Profile'}
             </h2>
-            <p className="text-xs truncate" style={{ color: 'var(--muted)' }}>
-              {savedMotto || 'Photo, name, bio, motto, stats & trophies'}
-            </p>
+            {savedMotto && (
+              <p className="text-xs truncate" style={{ color: 'var(--muted)' }}>
+                {savedMotto}
+              </p>
+            )}
           </div>
         </div>
         <button
@@ -196,7 +208,7 @@ const FinanceManagerSection: React.FC = () => {
             Currency
           </div>
           <div className="text-xs font-mono-num" style={{ color: 'var(--muted)' }}>
-            Format only · preview {fmtCurrency(1250, currency)}
+            {fmtCurrency(1250, currency)}
           </div>
         </div>
         <select
@@ -512,8 +524,8 @@ const AppLockSection: React.FC = () => {
     setError('');
 
     if (modalMode === 'set' || modalMode === 'change') {
-      if (newPw.length < 4) {
-        setError('Use at least 4 characters for your password.');
+      if (newPw.length < MIN_NEW_LOCK_PASSWORD_LENGTH) {
+        setError(`Use at least ${MIN_NEW_LOCK_PASSWORD_LENGTH} characters for your password.`);
         return;
       }
       if (newPw !== confirmPw) {
@@ -599,14 +611,6 @@ const AppLockSection: React.FC = () => {
         </div>
       </div>
 
-      <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-        {enabled
-          ? `QuietDay locks whenever you reload or tap Lock${
-              state.appLock?.hint ? ' · Recovery hint saved.' : '.'
-            } Only a salted hash is stored locally.`
-          : 'Protect your planner on shared devices. Locks on page reload and with the Lock button in the header.'}
-      </p>
-
       <AnimatedModal
         open={modalMode !== 'none'}
         onClose={closeModal}
@@ -616,11 +620,6 @@ const AppLockSection: React.FC = () => {
             : modalMode === 'change'
             ? 'Change app password'
             : 'Remove app password'
-        }
-        subtitle={
-          modalMode === 'remove'
-            ? 'Confirm your current password to turn off app lock.'
-            : 'Stored locally as a salted hash. Avoid sharing backups containing sensitive data.'
         }
         maxWidthClass="max-w-sm"
       >
@@ -639,6 +638,7 @@ const AppLockSection: React.FC = () => {
                     if (error) setError('');
                   }}
                   placeholder="Enter current password"
+                  maxLength={MAX_LOCK_PASSWORD_LENGTH}
                   autoComplete="current-password"
                   className="soft-input w-full !pr-10"
                   autoFocus
@@ -670,7 +670,8 @@ const AppLockSection: React.FC = () => {
                       setNewPw(e.target.value);
                       if (error) setError('');
                     }}
-                    placeholder="At least 4 characters"
+                    placeholder={`At least ${MIN_NEW_LOCK_PASSWORD_LENGTH} characters`}
+                    maxLength={MAX_LOCK_PASSWORD_LENGTH}
                     autoComplete="new-password"
                     className="soft-input w-full !pr-10"
                     autoFocus={modalMode === 'set'}
@@ -701,6 +702,7 @@ const AppLockSection: React.FC = () => {
                     if (error) setError('');
                   }}
                   placeholder="Re-enter password"
+                  maxLength={MAX_LOCK_PASSWORD_LENGTH}
                   autoComplete="new-password"
                   className="soft-input w-full"
                 />
@@ -715,7 +717,7 @@ const AppLockSection: React.FC = () => {
                   value={hint}
                   onChange={(e) => setHint(e.target.value)}
                   placeholder="A gentle clue if you forget"
-                  maxLength={80}
+                  maxLength={MAX_LOCK_HINT_LENGTH}
                   className="soft-input w-full"
                 />
               </div>
@@ -773,6 +775,7 @@ export const SettingsView: React.FC<{ onOpenProfile: () => void }> = ({ onOpenPr
     loadDemo2026,
     resetAll,
     requestConfirm,
+    toast,
   } = useSoftHour();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const skyMode = state.heroSkyMode || 'auto';
@@ -780,18 +783,24 @@ export const SettingsView: React.FC<{ onOpenProfile: () => void }> = ({ onOpenPr
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (file.size <= 0 || file.size > MAX_BACKUP_FILE_BYTES) {
+      toast('Backup file must be smaller than 10 MB', 'warn');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       importJson(String(reader.result || ''));
     };
+    reader.onerror = () => {
+      toast('Could not read backup file', 'warn');
+    };
     reader.readAsText(file);
-    e.target.value = '';
   };
 
   return (
     <div className="flex flex-col gap-5">
-      <HeaderSubtitle text="Appearance & preferences" />
       {/* Profile shortcut */}
       <ProfileShortcutCard onOpenProfile={onOpenProfile} />
 
@@ -840,12 +849,7 @@ export const SettingsView: React.FC<{ onOpenProfile: () => void }> = ({ onOpenPr
       {/* Hero Scene */}
       <section className="soft-card p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <div>
-            <h2 className="section-label">Hero scene</h2>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-              Choose one of 10 animated environments and its sky lighting mood
-            </p>
-          </div>
+          <h2 className="section-label">Hero scene</h2>
           <div
             role="radiogroup"
             aria-label="Sky mood"
@@ -920,12 +924,9 @@ export const SettingsView: React.FC<{ onOpenProfile: () => void }> = ({ onOpenPr
                     </span>
                   )}
                 </div>
-                <div className="p-2.5 flex flex-col gap-0.5">
+                <div className="p-2.5">
                   <span className="font-display text-xs font-bold" style={{ color: 'var(--text)' }}>
                     {s.name}
-                  </span>
-                  <span className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
-                    {s.subtitle}
                   </span>
                 </div>
               </motion.button>
@@ -933,6 +934,9 @@ export const SettingsView: React.FC<{ onOpenProfile: () => void }> = ({ onOpenPr
           })}
         </div>
       </section>
+
+      {/* Reminders & 3D Companion */}
+      <ReminderSettingsSection />
 
       {/* App Lock */}
       <AppLockSection />
@@ -1000,9 +1004,41 @@ export const SettingsView: React.FC<{ onOpenProfile: () => void }> = ({ onOpenPr
           onChange={handleFileChange}
           hidden
         />
-        <p className="mt-3 text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-          Everything is stored locally in IndexedDB inside your browser so QuietDay works offline with generous storage. Use JSON export anytime for extra backups, or Reset all to start fresh.
-        </p>
+      </section>
+
+      {/* Privacy & local data */}
+      <section className="soft-card p-5">
+        <div className="flex items-start gap-3">
+          <div
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl"
+            style={{ background: 'var(--surface-2)', color: 'var(--accent)' }}
+          >
+            <ShieldCheck className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="section-label">Privacy & local data</h2>
+            <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--muted)' }}>
+              QuietDay is designed to run entirely in your browser with no external account or server sync.
+            </p>
+            <ul
+              className="mt-3 flex flex-col gap-1.5 text-xs leading-relaxed"
+              style={{ color: 'var(--text)' }}
+            >
+              <li>
+                <strong>Stored on this device:</strong> Habits, tasks, calendar events, finances, journal entries, books, PDFs, and reminder settings live inside this browser&apos;s local storage.
+              </li>
+              <li>
+                <strong>Zero tracking:</strong> No sign-ups, cloud databases, analytics scripts, or third-party data sharing are used.
+              </li>
+              <li>
+                <strong>Optional encryption:</strong> Enabling App Lock encrypts saved planner records and uploaded PDFs locally using AES-GCM.
+              </li>
+              <li>
+                <strong>Reminders & backups:</strong> Browser notifications run locally while QuietDay is open. Clearing browser site data erases local entries unless you save a JSON backup.
+              </li>
+            </ul>
+          </div>
+        </div>
       </section>
     </div>
   );

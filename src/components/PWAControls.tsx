@@ -113,7 +113,6 @@ export const PWAInstallButton: React.FC = () => {
           open={showIOSGuide}
           onClose={() => setShowIOSGuide(false)}
           title="Install QuietDay"
-          subtitle="Add QuietDay to your Home Screen for offline use."
           maxWidthClass="max-w-sm"
         >
           <div className="flex flex-col gap-3 text-sm leading-relaxed" style={{ color: 'var(--text)' }}>
@@ -149,7 +148,7 @@ export const OfflineIndicator: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 left-4 z-[115] inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium shadow-lg backdrop-blur-md"
+      className="fixed bottom-4 left-4 z-[115] inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium shadow-lg backdrop-blur-md select-none"
       style={{
         background: 'color-mix(in srgb, var(--card) 94%, var(--text) 6%)',
         borderColor: 'var(--border)',

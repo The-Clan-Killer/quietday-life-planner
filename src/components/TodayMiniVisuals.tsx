@@ -79,7 +79,7 @@ export const MiniLibraryRack: React.FC<{
     return (
       <div className="flex flex-col items-start gap-3 py-1">
         <p className="text-sm" style={{ color: 'var(--muted)' }}>
-          Your wooden shelf rack is empty. Add your first book to track pages right from Today.
+          No books
         </p>
         <button type="button" onClick={onOpenBooks} className="soft-btn-primary !text-xs">
           Open Library
@@ -312,8 +312,8 @@ export const MiniConstellationGraph: React.FC<{
     >
       {nodes.length === 0 ? (
         <div className="h-full flex flex-col items-center justify-center px-4 text-center">
-          <p className="text-xs text-white/80">
-            Add <span className="font-mono text-indigo-300">#hashtags</span> in your journal to light up stars.
+          <p className="text-xs text-white/75">
+            No tags
           </p>
         </div>
       ) : (
@@ -617,9 +617,11 @@ export const MiniFinanceWheel: React.FC<{
         )}
       </div>
 
-      <span className="text-[11px]" style={{ color: 'var(--muted)' }}>
-        {slices.length > 0 ? 'Hover or tap a wedge for category details' : 'No entries logged this month'}
-      </span>
+      {slices.length === 0 && (
+        <span className="text-[11px]" style={{ color: 'var(--muted)' }}>
+          No entries
+        </span>
+      )}
     </div>
   );
 };

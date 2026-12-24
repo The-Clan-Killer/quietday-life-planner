@@ -32,9 +32,9 @@ const WEDGE_PALETTE = [
 ];
 
 const TAB_DEFS: { id: WheelTab; label: string; emptyLabel: string }[] = [
-  { id: 'expense', label: 'Expenses', emptyLabel: 'No expenses logged this month' },
-  { id: 'income', label: 'Income', emptyLabel: 'No income logged this month' },
-  { id: 'investment', label: 'Investments', emptyLabel: 'No investments logged this month' },
+  { id: 'expense', label: 'Expenses', emptyLabel: 'No expenses' },
+  { id: 'income', label: 'Income', emptyLabel: 'No income' },
+  { id: 'investment', label: 'Investments', emptyLabel: 'No investments' },
 ];
 
 const RING_COUNT = 5;
@@ -168,9 +168,6 @@ export const FinanceRadialWheel: React.FC<FinanceRadialWheelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="section-label">Finance wheel</h2>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-            Compare monthly proportions across each ring
-          </p>
         </div>
 
         <div
@@ -427,7 +424,7 @@ export const FinanceRadialWheel: React.FC<FinanceRadialWheelProps> = ({
             ) : (
               <div className="flex flex-col items-start gap-3 py-2">
                 <p className="text-sm" style={{ color: 'var(--muted)' }}>
-                  {activeTabDef.emptyLabel}. Add an entry to populate this wheel.
+                  {activeTabDef.emptyLabel}
                 </p>
                 <button
                   type="button"

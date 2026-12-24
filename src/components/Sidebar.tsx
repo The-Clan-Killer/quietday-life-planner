@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { TabId } from '../types/softhour';
 import { NAV_TABS } from '../types/softhour';
+import { getViewShortcutKey } from '../utils/helpers';
 import { useSoftHour } from '../store/useSoftHour';
 import { calmSpring } from './MotionPrimitives';
 
@@ -75,15 +76,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const renderNavItems = (isMobile = false) => (
     <nav className="flex-1 overflow-y-auto px-2.5 py-3 flex flex-col gap-1" aria-label="Primary">
-      {NAV_TABS.map((item) => {
+      {NAV_TABS.map((item, idx) => {
         const Icon = TAB_ICONS[item.id];
         const isActive = activeTab === item.id;
         const showLabel = isMobile || !collapsed;
+        const shortcutKey = getViewShortcutKey(idx);
         return (
           <button
             key={item.id}
             type="button"
-            title={item.label}
+            title={`${item.label} (${shortcutKey})`}
+            aria-keyshortcuts={shortcutKey}
             onClick={() => {
               onSelectTab(item.id);
               if (isMobile) onCloseMobile();

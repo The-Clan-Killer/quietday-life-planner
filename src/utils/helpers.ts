@@ -1,4 +1,5 @@
 import type {
+  Companion3DId,
   CurrencyCode,
   CurrencyMeta,
   FinanceAccount,
@@ -9,11 +10,14 @@ import type {
   HeroSceneId,
   HeroSkyMode,
   JournalFontId,
+  ReminderRuntime,
+  ReminderSettings,
   SoftHourState,
   Task,
   TaskQuadrant,
 } from '../types/softhour';
 import {
+  COMPANION_3D_LIST,
   CURRENCIES,
   FINANCE_CATEGORIES,
   HERO_SCENES,
@@ -22,8 +26,31 @@ import {
   OLD_POS_MAP,
   POSITION_IDS,
 } from '../types/softhour';
+import {
+  LOCK_HASH_HEX_LEN,
+  LOCK_PBKDF2_ITERATIONS,
+  LOCK_SALT_MAX_HEX_LEN,
+  LOCK_SALT_MIN_HEX_LEN,
+  MAX_LOCK_HINT_LENGTH,
+  isValidHex,
+  normalizeLockIterations,
+} from './lockCrypto';
 
-export const uid = (): string => Math.random().toString(36).slice(2, 10);
+export const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_DATA_IMAGE_URL_LEN = 4_000_000;
+const SAFE_DATA_IMAGE_RE =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+=*$/i;
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export const uid = (): string => {
+  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (cryptoObj?.getRandomValues) {
+    const bytes = new Uint8Array(8);
+    cryptoObj.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+};
 
 export const pad = (n: number): string => String(n).padStart(2, '0');
 
@@ -122,16 +149,46 @@ export const shiftMonth = (ym: string, delta: number): string => {
 
 export const levelFromXP = (xp: number): number => 1 + Math.floor(Math.max(0, xp) / 100);
 
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function stripUnsafeKeys<T>(input: T, depth = 0): T {
+  if (depth > 20 || input === null || typeof input !== 'object') return input;
+  if (Array.isArray(input)) {
+    return input.map((item) => stripUnsafeKeys(item, depth + 1)) as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (UNSAFE_OBJECT_KEYS.has(k)) continue;
+    out[k] = stripUnsafeKeys(v, depth + 1);
+  }
+  return out as T;
+}
+
 export function isSafeImageUrl(url: string): boolean {
+  if (typeof url !== 'string') return false;
   const trimmed = url.trim();
-  if (!trimmed) return false;
-  if (trimmed.startsWith('data:image/')) return true;
+  if (!trimmed || trimmed.length > MAX_DATA_IMAGE_URL_LEN) return false;
+  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return false;
+  if (trimmed.toLowerCase().startsWith('data:')) {
+    return SAFE_DATA_IMAGE_RE.test(trimmed);
+  }
+  if (/["'()\\]/.test(trimmed)) return false;
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    if (parsed.username || parsed.password) return false;
+    return true;
   } catch {
     return false;
   }
+}
+
+export function sanitizeImageUrl(url: unknown): string {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  return isSafeImageUrl(trimmed) ? trimmed : '';
 }
 
 export function catName(
@@ -396,29 +453,117 @@ export function createDefaultState(): SoftHourState {
       expense: FINANCE_CATEGORIES.expense.map((c) => ({ ...c })),
     },
     readingLog: {},
+    focusLog: {},
     water: {},
     mood: {},
     sleep: {},
+    reminders: createDefaultReminderSettings(),
+    reminderRuntime: createDefaultReminderRuntime(),
     theme: 'light',
     heroScene: 'mountains',
     heroSkyMode: 'auto',
     trophies: [],
     profile: { name: '', avatar: '', bio: '', motto: '' },
     collapsed: false,
-    appLock: { enabled: false, salt: '', hash: '', iterations: 120000, hint: '' },
+    appLock: { enabled: false, salt: '', hash: '', iterations: LOCK_PBKDF2_ITERATIONS, hint: '' },
   };
+}
+
+export function createDefaultReminderSettings(): ReminderSettings {
+  return {
+    enabled: true,
+    companion3D: 'cat',
+    browserNotifications: false,
+    sound: true,
+    waterEnabled: true,
+    waterIntervalMin: 60,
+    waterStartTime: '08:00',
+    waterEndTime: '22:00',
+    waterDailyGoal: 8,
+    sleepEnabled: true,
+    bedtime: '22:30',
+    wakeEnabled: true,
+    wakeTime: '07:00',
+    eventsEnabled: true,
+    tasksEnabled: true,
+    leadMinutes: 10,
+  };
+}
+
+export function createDefaultReminderRuntime(): ReminderRuntime {
+  return {
+    firedKeys: {},
+    snoozedUntil: {},
+    lastWaterPromptAt: 0,
+    lastWaterDrinkAt: 0,
+  };
+}
+
+export function normalizeHHMM(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  const m = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return fallback;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return fallback;
+  return `${pad(hh)}:${pad(mm)}`;
+}
+
+export function hhmmToMinutes(hhmm: string): number {
+  const m = hhmm.match(/^(\d{2}):(\d{2})$/);
+  if (!m) return 0;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+export function toCompanion3DId(id?: string): Companion3DId {
+  if (id && COMPANION_3D_LIST.some((c) => c.id === id)) {
+    return id as Companion3DId;
+  }
+  return 'cat';
+}
+
+function sanitizeNumberMap(raw: unknown, min = 0, max = Number.POSITIVE_INFINITY): Record<string, number> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (UNSAFE_OBJECT_KEYS.has(k)) continue;
+    if (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max) {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 export function migrateState(raw: unknown): SoftHourState {
   const base = createDefaultState();
-  if (!raw || typeof raw !== 'object') return base;
-  const parsed = raw as Partial<SoftHourState>;
+  if (!isPlainObject(raw)) return base;
+  const parsed = stripUnsafeKeys(raw) as Partial<SoftHourState>;
+  const safeAppLock =
+    isPlainObject(parsed.appLock) &&
+    parsed.appLock.enabled === true &&
+    isValidHex(parsed.appLock.salt, LOCK_SALT_MIN_HEX_LEN, LOCK_SALT_MAX_HEX_LEN) &&
+    isValidHex(parsed.appLock.hash, LOCK_HASH_HEX_LEN, LOCK_HASH_HEX_LEN) &&
+    normalizeLockIterations(parsed.appLock.iterations) !== null
+      ? {
+          enabled: true,
+          salt: parsed.appLock.salt.trim().toLowerCase(),
+          hash: parsed.appLock.hash.trim().toLowerCase(),
+          iterations: normalizeLockIterations(parsed.appLock.iterations)!,
+          hint:
+            typeof parsed.appLock.hint === 'string'
+              ? parsed.appLock.hint.trim().slice(0, MAX_LOCK_HINT_LENGTH)
+              : '',
+        }
+      : base.appLock;
+
   const merged: SoftHourState = {
     ...base,
-    ...parsed,
-    xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? parsed.xp : 0,
+    xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, parsed.xp) : 0,
+    sleepCompanion:
+      typeof parsed.sleepCompanion === 'string' ? parsed.sleepCompanion : base.sleepCompanion,
     profile:
-      parsed.profile && typeof parsed.profile === 'object'
+      isPlainObject(parsed.profile)
         ? {
             name:
               typeof parsed.profile.name === 'string'
@@ -471,6 +616,10 @@ export function migrateState(raw: unknown): SoftHourState {
             ...t,
             status,
             quadrant: inferTaskQuadrant({ ...t, status }),
+            completedAt:
+              typeof t.completedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.completedAt)
+                ? t.completedAt
+                : undefined,
           };
         })
       : [],
@@ -503,7 +652,24 @@ export function migrateState(raw: unknown): SoftHourState {
               : [],
           }))
       : [],
-    journal: Array.isArray(parsed.journal) ? parsed.journal : [],
+    journal: Array.isArray(parsed.journal)
+      ? parsed.journal
+          .filter(
+            (j) =>
+              isPlainObject(j) &&
+              typeof j.id === 'string' &&
+              typeof j.date === 'string' &&
+              typeof j.text === 'string'
+          )
+          .map((j) => ({
+            ...j,
+            font:
+              typeof j.font === 'string' &&
+              JOURNAL_FONTS.some((f) => f.id === (j.font as JournalFontId))
+                ? (j.font as JournalFontId)
+                : undefined,
+          }))
+      : [],
     journalFont:
       parsed.journalFont &&
       JOURNAL_FONTS.some((f) => f.id === (parsed.journalFont as JournalFontId))
@@ -511,31 +677,104 @@ export function migrateState(raw: unknown): SoftHourState {
         : 'dm',
     journalSummary:
       typeof parsed.journalSummary === 'string' ? parsed.journalSummary : '',
-    journalLearnings:
-      parsed.journalLearnings && typeof parsed.journalLearnings === 'object'
-        ? parsed.journalLearnings
-        : {},
+    journalSummaryFont:
+      typeof parsed.journalSummaryFont === 'string' &&
+      JOURNAL_FONTS.some((f) => f.id === (parsed.journalSummaryFont as JournalFontId))
+        ? (parsed.journalSummaryFont as JournalFontId)
+        : undefined,
+    journalLearnings: isPlainObject(parsed.journalLearnings)
+      ? Object.fromEntries(
+          Object.entries(parsed.journalLearnings).filter(
+            ([k, v]) => !UNSAFE_OBJECT_KEYS.has(k) && typeof v === 'string'
+          )
+        )
+      : {},
+    journalLearningsFont: isPlainObject(parsed.journalLearningsFont)
+      ? (Object.fromEntries(
+          Object.entries(parsed.journalLearningsFont).filter(
+            ([k, v]) =>
+              !UNSAFE_OBJECT_KEYS.has(k) &&
+              typeof v === 'string' &&
+              JOURNAL_FONTS.some((f) => f.id === (v as JournalFontId))
+          )
+        ) as Record<string, JournalFontId>)
+      : undefined,
     journalBlankPages:
       Array.isArray(parsed.journalBlankPages) && parsed.journalBlankPages.length > 0
-        ? parsed.journalBlankPages.filter(
-            (p) => p && typeof p.id === 'string' && typeof p.title === 'string' && typeof p.content === 'string'
-          )
+        ? parsed.journalBlankPages
+            .filter(
+              (p) =>
+                p &&
+                typeof p.id === 'string' &&
+                typeof p.title === 'string' &&
+                typeof p.content === 'string'
+            )
+            .map((p) => ({
+              ...p,
+              font:
+                typeof p.font === 'string' &&
+                JOURNAL_FONTS.some((f) => f.id === (p.font as JournalFontId))
+                  ? (p.font as JournalFontId)
+                  : undefined,
+            }))
         : base.journalBlankPages,
     books: Array.isArray(parsed.books)
-      ? parsed.books.map((b) => ({
-          ...b,
-          chapters: Array.isArray(b.chapters) ? b.chapters : [],
-        }))
+      ? parsed.books
+          .filter((b) => isPlainObject(b) && typeof b.id === 'string' && typeof b.title === 'string')
+          .map((b) => {
+            const safeCover = sanitizeImageUrl(b.coverData);
+            const summaryFont =
+              typeof b.summaryFont === 'string' &&
+              JOURNAL_FONTS.some((f) => f.id === (b.summaryFont as JournalFontId))
+                ? (b.summaryFont as JournalFontId)
+                : undefined;
+            return {
+              ...b,
+              pages:
+                typeof b.pages === 'number' && Number.isFinite(b.pages)
+                  ? Math.max(0, Math.round(b.pages))
+                  : 0,
+              read:
+                typeof b.read === 'number' && Number.isFinite(b.read)
+                  ? Math.max(0, Math.round(b.read))
+                  : 0,
+              coverData: safeCover || undefined,
+              summaryFont,
+              chapters: Array.isArray(b.chapters)
+                ? b.chapters
+                    .filter(
+                      (c) =>
+                        isPlainObject(c) &&
+                        typeof c.id === 'string' &&
+                        typeof c.title === 'string' &&
+                        typeof c.content === 'string'
+                    )
+                    .map((c) => ({
+                      ...c,
+                      font:
+                        typeof c.font === 'string' &&
+                        JOURNAL_FONTS.some((f) => f.id === (c.font as JournalFontId))
+                          ? (c.font as JournalFontId)
+                          : undefined,
+                    }))
+                : [],
+            };
+          })
       : [],
     vision: Array.isArray(parsed.vision)
-      ? parsed.vision.map((v) => ({
-          ...v,
-          parentId: v.parentId ?? null,
-          linkedGoalId:
-            typeof v.linkedGoalId === 'string' && v.linkedGoalId.trim()
-              ? v.linkedGoalId.trim()
-              : undefined,
-        }))
+      ? parsed.vision
+          .filter((v) => isPlainObject(v) && typeof v.id === 'string')
+          .map((v) => ({
+            ...v,
+            url: sanitizeImageUrl(v.url),
+            imageData: sanitizeImageUrl(v.imageData),
+            caption: typeof v.caption === 'string' ? v.caption : '',
+            parentId: typeof v.parentId === 'string' ? v.parentId : null,
+            linkedGoalId:
+              typeof v.linkedGoalId === 'string' && v.linkedGoalId.trim()
+                ? v.linkedGoalId.trim()
+                : undefined,
+          }))
       : [],
     visionGoals: Array.isArray(parsed.visionGoals)
       ? parsed.visionGoals.filter(
@@ -543,32 +782,39 @@ export function migrateState(raw: unknown): SoftHourState {
         )
       : [],
     visionCenter:
-      parsed.visionCenter && typeof parsed.visionCenter === 'object'
+      isPlainObject(parsed.visionCenter)
         ? {
             name: typeof parsed.visionCenter.name === 'string' && parsed.visionCenter.name.trim()
-              ? parsed.visionCenter.name
+              ? parsed.visionCenter.name.slice(0, 80)
               : 'My Life',
-            imageData: typeof parsed.visionCenter.imageData === 'string' ? parsed.visionCenter.imageData : '',
+            imageData: sanitizeImageUrl(parsed.visionCenter.imageData),
           }
         : base.visionCenter,
     meditation:
-      parsed.meditation && typeof parsed.meditation === 'object'
+      isPlainObject(parsed.meditation)
         ? {
-            sessions: Number(parsed.meditation.sessions) || 0,
-            totalMinutes: Number(parsed.meditation.totalMinutes) || 0,
-            lastSession: parsed.meditation.lastSession,
+            sessions:
+              typeof parsed.meditation.sessions === 'number' && Number.isFinite(parsed.meditation.sessions)
+                ? Math.max(0, Math.round(parsed.meditation.sessions))
+                : 0,
+            totalMinutes:
+              typeof parsed.meditation.totalMinutes === 'number' && Number.isFinite(parsed.meditation.totalMinutes)
+                ? Math.max(0, parsed.meditation.totalMinutes)
+                : 0,
+            lastSession:
+              typeof parsed.meditation.lastSession === 'string' ? parsed.meditation.lastSession : undefined,
           }
         : base.meditation,
-    finances: Array.isArray(parsed.finances) ? parsed.finances : [],
-    budgets:
-      parsed.budgets && typeof parsed.budgets === 'object'
-        ? Object.fromEntries(
-            Object.entries(parsed.budgets).filter(
-              ([, v]) => typeof v === 'number' && Number.isFinite(v) && v > 0
-            )
-          )
-        : {},
-    accounts: Array.isArray(parsed.accounts) && parsed.accounts.length ? parsed.accounts : base.accounts,
+    finances: Array.isArray(parsed.finances)
+      ? parsed.finances.filter(
+          (f) => isPlainObject(f) && typeof f.id === 'string' && typeof f.type === 'string'
+        )
+      : [],
+    budgets: sanitizeNumberMap(parsed.budgets, 0.01),
+    accounts:
+      Array.isArray(parsed.accounts) && parsed.accounts.length
+        ? parsed.accounts.filter((a) => isPlainObject(a) && typeof a.id === 'string' && typeof a.name === 'string')
+        : base.accounts,
     categories: {
       income:
         parsed.categories && Array.isArray(parsed.categories.income) && parsed.categories.income.length
@@ -579,18 +825,100 @@ export function migrateState(raw: unknown): SoftHourState {
           ? parsed.categories.expense.filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string')
           : base.categories.expense,
     },
-    readingLog:
-      parsed.readingLog && typeof parsed.readingLog === 'object'
-        ? Object.fromEntries(
-            Object.entries(parsed.readingLog).filter(
-              ([, v]) => typeof v === 'number' && Number.isFinite(v) && v >= 0
-            )
-          )
-        : {},
-    water: parsed.water && typeof parsed.water === 'object' ? parsed.water : {},
-    mood: parsed.mood && typeof parsed.mood === 'object' ? parsed.mood : {},
-    sleep: parsed.sleep && typeof parsed.sleep === 'object' ? parsed.sleep : {},
-    trophies: Array.isArray(parsed.trophies) ? parsed.trophies : [],
+    readingLog: sanitizeNumberMap(parsed.readingLog, 0),
+    focusLog: sanitizeNumberMap(parsed.focusLog, 0, 1440),
+    water: sanitizeNumberMap(parsed.water, 0, 50),
+    mood: sanitizeNumberMap(parsed.mood, 1, 5),
+    sleep: sanitizeNumberMap(parsed.sleep, 0, 24),
+    reminders: isPlainObject(parsed.reminders)
+      ? {
+          enabled:
+            typeof parsed.reminders.enabled === 'boolean'
+              ? parsed.reminders.enabled
+              : base.reminders.enabled,
+          companion3D: toCompanion3DId(
+            typeof parsed.reminders.companion3D === 'string'
+              ? parsed.reminders.companion3D
+              : typeof parsed.sleepCompanion === 'string'
+              ? parsed.sleepCompanion
+              : undefined
+          ),
+          browserNotifications: Boolean(parsed.reminders.browserNotifications),
+          sound:
+            typeof parsed.reminders.sound === 'boolean'
+              ? parsed.reminders.sound
+              : base.reminders.sound,
+          waterEnabled:
+            typeof parsed.reminders.waterEnabled === 'boolean'
+              ? parsed.reminders.waterEnabled
+              : base.reminders.waterEnabled,
+          waterIntervalMin:
+            typeof parsed.reminders.waterIntervalMin === 'number' &&
+            Number.isFinite(parsed.reminders.waterIntervalMin)
+              ? Math.max(15, Math.min(240, Math.round(parsed.reminders.waterIntervalMin)))
+              : base.reminders.waterIntervalMin,
+          waterStartTime: normalizeHHMM(parsed.reminders.waterStartTime, base.reminders.waterStartTime),
+          waterEndTime: normalizeHHMM(parsed.reminders.waterEndTime, base.reminders.waterEndTime),
+          waterDailyGoal:
+            typeof parsed.reminders.waterDailyGoal === 'number' &&
+            Number.isFinite(parsed.reminders.waterDailyGoal)
+              ? Math.max(2, Math.min(20, Math.round(parsed.reminders.waterDailyGoal)))
+              : base.reminders.waterDailyGoal,
+          sleepEnabled:
+            typeof parsed.reminders.sleepEnabled === 'boolean'
+              ? parsed.reminders.sleepEnabled
+              : base.reminders.sleepEnabled,
+          bedtime: normalizeHHMM(parsed.reminders.bedtime, base.reminders.bedtime),
+          wakeEnabled:
+            typeof parsed.reminders.wakeEnabled === 'boolean'
+              ? parsed.reminders.wakeEnabled
+              : base.reminders.wakeEnabled,
+          wakeTime: normalizeHHMM(parsed.reminders.wakeTime, base.reminders.wakeTime),
+          eventsEnabled:
+            typeof parsed.reminders.eventsEnabled === 'boolean'
+              ? parsed.reminders.eventsEnabled
+              : base.reminders.eventsEnabled,
+          tasksEnabled:
+            typeof parsed.reminders.tasksEnabled === 'boolean'
+              ? parsed.reminders.tasksEnabled
+              : base.reminders.tasksEnabled,
+          leadMinutes:
+            typeof parsed.reminders.leadMinutes === 'number' &&
+            Number.isFinite(parsed.reminders.leadMinutes)
+              ? Math.max(0, Math.min(120, Math.round(parsed.reminders.leadMinutes)))
+              : base.reminders.leadMinutes,
+        }
+      : {
+          ...base.reminders,
+          companion3D: toCompanion3DId(
+            typeof parsed.sleepCompanion === 'string' ? parsed.sleepCompanion : undefined
+          ),
+        },
+    reminderRuntime: isPlainObject(parsed.reminderRuntime)
+      ? {
+          firedKeys: isPlainObject(parsed.reminderRuntime.firedKeys)
+            ? Object.fromEntries(
+                Object.entries(parsed.reminderRuntime.firedKeys).filter(
+                  ([k, v]) => !UNSAFE_OBJECT_KEYS.has(k) && typeof v === 'string'
+                )
+              )
+            : {},
+          snoozedUntil: sanitizeNumberMap(parsed.reminderRuntime.snoozedUntil, 0),
+          lastWaterPromptAt:
+            typeof parsed.reminderRuntime.lastWaterPromptAt === 'number' &&
+            Number.isFinite(parsed.reminderRuntime.lastWaterPromptAt)
+              ? Math.max(0, parsed.reminderRuntime.lastWaterPromptAt)
+              : 0,
+          lastWaterDrinkAt:
+            typeof parsed.reminderRuntime.lastWaterDrinkAt === 'number' &&
+            Number.isFinite(parsed.reminderRuntime.lastWaterDrinkAt)
+              ? Math.max(0, parsed.reminderRuntime.lastWaterDrinkAt)
+              : 0,
+        }
+      : createDefaultReminderRuntime(),
+    trophies: Array.isArray(parsed.trophies)
+      ? Array.from(new Set(parsed.trophies.filter((t) => typeof t === 'string')))
+      : [],
     theme:
       parsed.theme && ['light', 'dark', 'sage', 'peach', 'midnight'].includes(parsed.theme)
         ? parsed.theme
@@ -608,25 +936,7 @@ export function migrateState(raw: unknown): SoftHourState {
         ? parsed.heroSkyMode
         : 'auto',
     collapsed: Boolean(parsed.collapsed),
-    appLock:
-      parsed.appLock &&
-      typeof parsed.appLock === 'object' &&
-      parsed.appLock.enabled &&
-      typeof parsed.appLock.salt === 'string' &&
-      parsed.appLock.salt.length > 0 &&
-      typeof parsed.appLock.hash === 'string' &&
-      parsed.appLock.hash.length > 0
-        ? {
-            enabled: true,
-            salt: parsed.appLock.salt,
-            hash: parsed.appLock.hash,
-            iterations:
-              typeof parsed.appLock.iterations === 'number' && parsed.appLock.iterations >= 10000
-                ? parsed.appLock.iterations
-                : 120000,
-            hint: typeof parsed.appLock.hint === 'string' ? parsed.appLock.hint : '',
-          }
-        : base.appLock,
+    appLock: safeAppLock,
   };
   return merged;
 }
@@ -739,3 +1049,95 @@ export function heroSubtitleForPhase(p: TimePhase): string {
     }[p] || ''
   );
 }
+
+export interface SearchShortcutSpec {
+  isApple: boolean;
+  label: string;
+  ariaKeyShortcuts: string;
+  matches: (e: KeyboardEvent) => boolean;
+}
+
+export function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const navWithUaData = navigator as Navigator & {
+    userAgentData?: { platform?: string };
+  };
+  const uaPlatform = navWithUaData.userAgentData?.platform?.trim();
+  if (uaPlatform) {
+    return /^(mac|iphone|ipad|ipod|ios)/i.test(uaPlatform);
+  }
+  const platform = navigator.platform || '';
+  if (platform) {
+    if (/^(mac|iphone|ipad|ipod)/i.test(platform)) return true;
+    if (/^win|linux|x11|android|cros/i.test(platform)) return false;
+  }
+  const ua = navigator.userAgent || '';
+  return /macintosh|mac os x|iphone|ipad|ipod/i.test(ua) && !/windows/i.test(ua);
+}
+
+export function getSearchShortcutSpec(): SearchShortcutSpec {
+  const isApple = isApplePlatform();
+  return {
+    isApple,
+    label: isApple ? '⌘K' : 'Ctrl+K',
+    ariaKeyShortcuts: isApple ? 'Meta+K' : 'Control+K',
+    matches: (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing || e.altKey || e.shiftKey) return false;
+      const isK = e.code === 'KeyK' || (typeof e.key === 'string' && e.key.toLowerCase() === 'k');
+      if (!isK) return false;
+      return isApple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    },
+  };
+}
+
+export function getViewShortcutKey(index: number): string {
+  return index === 9 ? '0' : String(index + 1);
+}
+
+export function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
+const QUADRANT_PRIORITY: Record<TaskQuadrant, number> = {
+  do_first: 0,
+  schedule: 1,
+  delegate: 2,
+  later: 3,
+};
+
+export function sortUrgentOpenTasks(tasks: Task[], today = todayKey()): Task[] {
+  return [...tasks]
+    .filter((t) => !t.done)
+    .sort((a, b) => {
+      const aDue = a.deadlineDate || '';
+      const bDue = b.deadlineDate || '';
+      const aOverdueOrToday = Boolean(aDue && aDue <= today);
+      const bOverdueOrToday = Boolean(bDue && bDue <= today);
+      if (aOverdueOrToday !== bOverdueOrToday) {
+        return aOverdueOrToday ? -1 : 1;
+      }
+      if (aOverdueOrToday && bOverdueOrToday && aDue !== bDue) {
+        return aDue.localeCompare(bDue);
+      }
+      if (aOverdueOrToday && bOverdueOrToday) {
+        const aTime = a.deadlineTime || '99:99';
+        const bTime = b.deadlineTime || '99:99';
+        if (aTime !== bTime) return aTime.localeCompare(bTime);
+      }
+
+      const qa = QUADRANT_PRIORITY[inferTaskQuadrant(a)];
+      const qb = QUADRANT_PRIORITY[inferTaskQuadrant(b)];
+      if (qa !== qb) return qa - qb;
+
+      if (aDue && bDue && aDue !== bDue) return aDue.localeCompare(bDue);
+      if (Boolean(aDue) !== Boolean(bDue)) return aDue ? -1 : 1;
+
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+}
+
+
+

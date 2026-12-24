@@ -390,7 +390,6 @@ export const SleepTrackerCard: React.FC<SleepTrackerCardProps> = ({
           open={pickerOpen}
           onClose={() => setPickerOpen(false)}
           title="Sleep companion"
-          subtitle="Pick a moon, animal, or character that reflects your rest energy."
           maxWidthClass="max-w-lg"
         >
           <SleepCompanionPicker
@@ -409,18 +408,6 @@ export const SleepTrackerCard: React.FC<SleepTrackerCardProps> = ({
   return (
     <section className="soft-card p-5 flex flex-col gap-5">
       {twilightCanvas}
-
-      <div className="flex flex-col gap-1">
-        <h2
-          className="font-display text-lg font-bold tracking-tight"
-          style={{ color: 'var(--text)' }}
-        >
-          Notice how you slept
-        </h2>
-        <p className="text-sm leading-relaxed" style={{ color: 'var(--muted)' }}>
-          Drag the moon to last night&apos;s hours. After a week you&apos;ll see the pattern.
-        </p>
-      </div>
 
       <div className="pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
         <SleepCompanionPicker

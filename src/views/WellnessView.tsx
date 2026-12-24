@@ -6,7 +6,7 @@ import { useSoftHour } from '../store/useSoftHour';
 import { dateKey, pad, todayKey } from '../utils/helpers';
 import { meditationAudio } from '../utils/mediaUtils';
 import { calmSpring, softEase } from '../components/MotionPrimitives';
-import { HeaderSubtitle, HeaderViewSwitcher } from '../components/HeaderSlot';
+import { HeaderViewSwitcher } from '../components/HeaderSlot';
 import { SleepTrackerCard } from '../components/SleepTrackerCard';
 
 const MED_PRESETS = [3, 5, 10, 15, 20];
@@ -164,10 +164,6 @@ const BreathingPanel: React.FC = () => {
           </>
         )}
       </button>
-
-      <p className="mt-3 text-xs text-center" style={{ color: 'var(--muted)' }}>
-        {pattern.desc} — {pattern.phases.map((p) => p.label).join(' → ')}
-      </p>
     </section>
   );
 };
@@ -424,13 +420,6 @@ export const WellnessView: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-4">
-      <HeaderSubtitle
-        text={
-          tab === 'sleep'
-            ? `${state.sleep[today] ? `${state.sleep[today]}h last night` : 'Log last night'}`
-            : `${state.meditation?.totalMinutes || 0} mindful min`
-        }
-      />
       <HeaderViewSwitcher
         ariaLabel="Wellness practices"
         value={tab}
@@ -569,7 +558,7 @@ export const WellnessView: React.FC = () => {
                       Sleep
                     </span>
                     <span className="font-mono-num text-[11px]" style={{ color: 'var(--muted)' }}>
-                      {avgSleep > 0 ? `Avg ${avgSleep.toFixed(1)}h · Goal 8h` : 'No sleep logged'}
+                      {avgSleep > 0 ? `Avg ${avgSleep.toFixed(1)}h · Goal 8h` : 'No logs'}
                     </span>
                   </div>
                   <div className="relative h-20 flex items-end gap-2 pt-3">
@@ -621,7 +610,7 @@ export const WellnessView: React.FC = () => {
                     <span className="font-mono-num text-[11px]" style={{ color: 'var(--muted)' }}>
                       {avgMood > 0
                         ? `Avg ${avgMood.toFixed(1)} / 5 ${moodSymbols[Math.round(avgMood)] || ''}`
-                        : 'No moods logged'}
+                        : 'No logs'}
                     </span>
                   </div>
                   <svg viewBox="0 0 280 64" className="w-full h-16 overflow-visible">

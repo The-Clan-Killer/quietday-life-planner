@@ -54,6 +54,76 @@ export const SLEEP_COMPANIONS: SleepCompanionDef[] = [
   { id: 'robot', name: 'Robot', group: 'characters' },
 ];
 
+export type Companion3DId = 'cat' | 'fox' | 'owl' | 'bear' | 'robot' | 'astronaut';
+
+export interface Companion3DDef {
+  id: Companion3DId;
+  name: string;
+  tagline: string;
+  swatch: string;
+  accent: string;
+}
+
+export const COMPANION_3D_LIST: Companion3DDef[] = [
+  { id: 'cat', name: 'Cat', tagline: 'Warm calico ear flicks', swatch: '#f3d2b3', accent: '#d97757' },
+  { id: 'fox', name: 'Fox', tagline: 'Curious russet tuft', swatch: '#df7b48', accent: '#fff4e6' },
+  { id: 'owl', name: 'Owl', tagline: 'Calm evening guardian', swatch: '#8b7765', accent: '#f3d08a' },
+  { id: 'bear', name: 'Bear', tagline: 'Cozy round silhouette', swatch: '#8e6b53', accent: '#e8c8a8' },
+  { id: 'robot', name: 'Robot', tagline: 'Brushed steel helper', swatch: '#cbd5e1', accent: '#38bdf8' },
+  { id: 'astronaut', name: 'Astronaut', tagline: 'Visored orbital friend', swatch: '#f1f5f9', accent: '#f59e0b' },
+];
+
+export type CompanionReaction =
+  | 'idle'
+  | 'thirsty'
+  | 'happy'
+  | 'celebrate'
+  | 'sleepy'
+  | 'disappointed'
+  | 'alert';
+
+export type ReminderNotificationKind = 'water' | 'sleep' | 'wake' | 'event' | 'task';
+
+export interface ReminderSettings {
+  enabled: boolean;
+  companion3D: Companion3DId;
+  browserNotifications: boolean;
+  sound: boolean;
+  waterEnabled: boolean;
+  waterIntervalMin: number;
+  waterStartTime: string; // HH:MM
+  waterEndTime: string; // HH:MM
+  waterDailyGoal: number;
+  sleepEnabled: boolean;
+  bedtime: string; // HH:MM
+  wakeEnabled: boolean;
+  wakeTime: string; // HH:MM
+  eventsEnabled: boolean;
+  tasksEnabled: boolean;
+  leadMinutes: number;
+}
+
+export interface ReminderRuntime {
+  firedKeys: Record<string, string>; // key -> YYYY-MM-DD
+  snoozedUntil: Record<string, number>; // key -> unix ms
+  lastWaterPromptAt: number;
+  lastWaterDrinkAt: number;
+}
+
+export interface ActiveReminder {
+  id: string;
+  key: string;
+  kind: ReminderNotificationKind;
+  title: string;
+  subtitle: string;
+  reaction: CompanionReaction;
+  createdAt: number;
+  targetId?: string;
+  date?: string;
+  dismissing?: boolean;
+  autoCloseAt?: number;
+}
+
 export interface HeroSceneDef {
   id: HeroSceneId;
   name: string;
@@ -161,6 +231,7 @@ export interface Task {
   text: string;
   done: boolean;
   createdAt: number;
+  completedAt?: string; // YYYY-MM-DD
   status?: TaskStatus;
   quadrant?: TaskQuadrant;
   deadlineDate?: string; // YYYY-MM-DD
@@ -212,6 +283,7 @@ export interface JournalEntry {
   id: string;
   text: string;
   date: string;
+  font?: JournalFontId;
 }
 
 export type JournalFontId =
@@ -246,12 +318,14 @@ export interface JournalBlankPage {
   title: string;
   content: string;
   createdAt: number;
+  font?: JournalFontId;
 }
 
 export interface BookChapter {
   id: string;
   title: string;
   content: string;
+  font?: JournalFontId;
 }
 
 export interface Book {
@@ -262,6 +336,7 @@ export interface Book {
   read: number;
   coverData?: string;
   summary?: string;
+  summaryFont?: JournalFontId;
   chapters?: BookChapter[];
   lastChapterId?: string;
   lastSpread?: number;
@@ -475,7 +550,9 @@ export interface SoftHourState {
   journal: JournalEntry[];
   journalFont: JournalFontId;
   journalSummary: string;
+  journalSummaryFont?: JournalFontId;
   journalLearnings: Record<string, string>;
+  journalLearningsFont?: Record<string, JournalFontId>;
   journalBlankPages: JournalBlankPage[];
   money: unknown[];
   books: Book[];
@@ -489,10 +566,13 @@ export interface SoftHourState {
   accounts: FinanceAccount[];
   categories: Record<'income' | 'expense', FinanceCategory[]>;
   readingLog: Record<string, number>;
+  focusLog: Record<string, number>;
   water: Record<string, number>;
   mood: Record<string, number>;
   sleep: Record<string, number>;
   sleepCompanion?: SleepCompanionId;
+  reminders: ReminderSettings;
+  reminderRuntime: ReminderRuntime;
   theme: ThemeId;
   heroScene: HeroSceneId;
   heroSkyMode: HeroSkyMode;

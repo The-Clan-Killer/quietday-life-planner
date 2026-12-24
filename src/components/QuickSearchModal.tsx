@@ -2,42 +2,66 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Calendar,
+  CalendarRange,
   CheckSquare,
   CornerDownLeft,
+  Download,
   Flame,
+  Keyboard,
+  Lock,
   NotebookPen,
+  Palette,
   Search,
   Settings,
   Sun,
   Target,
+  Timer,
   User,
   Wallet,
   Wind,
 } from 'lucide-react';
 import type { TabId } from '../types/softhour';
+import { THEMES } from '../types/softhour';
+import type { NavigationTarget } from '../store/useSoftHour';
 import { useSoftHour } from '../store/useSoftHour';
 import { fmtCurrency } from '../utils/helpers';
 import { AnimatedModal } from './MotionPrimitives';
 
 interface SearchResult {
   id: string;
-  kind: 'Page' | 'Task' | 'Event' | 'Habit' | 'Journal' | 'Book' | 'Finance';
+  kind:
+    | 'Action'
+    | 'Page'
+    | 'Task'
+    | 'Event'
+    | 'Habit'
+    | 'Journal'
+    | 'Book'
+    | 'Vision'
+    | 'Finance';
   title: string;
   subtitle?: string;
   tab: TabId;
   icon: React.ComponentType<{ className?: string }>;
+  action?: () => void;
+  target?: Omit<NavigationTarget, 'id'>;
 }
 
-const PAGES: { tab: TabId; label: string; desc: string; icon: React.ComponentType<{ className?: string }> }[] = [
+const PAGES: {
+  tab: TabId;
+  label: string;
+  desc: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
   { tab: 'today', label: 'Today', desc: 'Daily overview, sky greeting & quick add', icon: Sun },
   { tab: 'habits', label: 'Habits', desc: 'Daily habits & streak calendars', icon: Flame },
-  { tab: 'tasks', label: 'Tasks', desc: 'Ongoing, pending & completed tasks', icon: CheckSquare },
+  { tab: 'tasks', label: 'Tasks', desc: 'Urgent queue & 2×2 Eisenhower matrix', icon: CheckSquare },
   { tab: 'calendar', label: 'Calendar', desc: 'Unified events & task deadlines', icon: Calendar },
   { tab: 'finance', label: 'Finance', desc: 'Expenses, radial wheel & budgets', icon: Wallet },
   { tab: 'journal', label: 'Journal', desc: 'Reflections & hashtag constellation', icon: NotebookPen },
   { tab: 'wellness', label: 'Wellness', desc: 'Breathing, meditation & 7-day charts', icon: Wind },
   { tab: 'books', label: 'Books', desc: 'Study room shelf & reading progress', icon: BookOpen },
-  { tab: 'vision', label: 'Vision', desc: 'Thread-linked vision board', icon: Target },
+  { tab: 'vision', label: 'Vision', desc: 'Thread-linked vision board & goals', icon: Target },
   { tab: 'profile', label: 'Profile', desc: 'Identity, XP, stats & trophies', icon: User },
   { tab: 'settings', label: 'Settings', desc: 'Theme, App Lock, accounts & backups', icon: Settings },
 ];
@@ -46,14 +70,25 @@ interface QuickSearchModalProps {
   open: boolean;
   onClose: () => void;
   onNavigate: (tab: TabId) => void;
+  onOpenShortcuts: () => void;
 }
 
 export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   open,
   onClose,
   onNavigate,
+  onOpenShortcuts,
 }) => {
-  const { state } = useSoftHour();
+  const {
+    state,
+    startFocusSession,
+    openWeeklyReview,
+    openFinanceModal,
+    setTheme,
+    exportJson,
+    lockApp,
+    setNavigationTarget,
+  } = useSoftHour();
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -67,20 +102,126 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
     }
   }, [open]);
 
+  const quickActions = useMemo<SearchResult[]>(() => {
+    const actions: SearchResult[] = [
+      {
+        id: 'act-focus-25',
+        kind: 'Action',
+        title: 'Start 25m focus session',
+        subtitle: 'Launch Pomodoro sprint across QuietDay',
+        tab: 'today',
+        icon: Timer,
+        action: () => startFocusSession({ minutes: 25, mode: 'focus' }),
+      },
+      {
+        id: 'act-weekly-review',
+        kind: 'Action',
+        title: 'Open Weekly Review',
+        subtitle: '7-day digest across habits, mood, focus & spend',
+        tab: 'today',
+        icon: CalendarRange,
+        action: () => openWeeklyReview(),
+      },
+      {
+        id: 'act-log-finance',
+        kind: 'Action',
+        title: 'Log finance entry',
+        subtitle: 'Record expense, income, transfer, or loan',
+        tab: 'finance',
+        icon: Wallet,
+        action: () => openFinanceModal(),
+      },
+      {
+        id: 'act-shortcuts',
+        kind: 'Action',
+        title: 'Open Keyboard Shortcuts',
+        subtitle: 'View search, navigation & reader keys',
+        tab: 'today',
+        icon: Keyboard,
+        action: () => onOpenShortcuts(),
+      },
+      {
+        id: 'act-export-json',
+        kind: 'Action',
+        title: 'Export JSON backup',
+        subtitle: 'Download portable local backup file',
+        tab: 'settings',
+        icon: Download,
+        action: () => exportJson(),
+      },
+    ];
+
+    if (state.appLock?.enabled) {
+      actions.push({
+        id: 'act-lock-app',
+        kind: 'Action',
+        title: 'Lock QuietDay now',
+        subtitle: 'Encrypt active memory and show lock screen',
+        tab: 'today',
+        icon: Lock,
+        action: () => lockApp(),
+      });
+    }
+
+    for (const theme of THEMES) {
+      actions.push({
+        id: `act-theme-${theme.id}`,
+        kind: 'Action',
+        title: `Switch theme: ${theme.name}`,
+        subtitle: state.theme === theme.id ? 'Current theme' : 'Apply palette immediately',
+        tab: 'settings',
+        icon: Palette,
+        action: () => setTheme(theme.id),
+      });
+    }
+
+    return actions;
+  }, [
+    exportJson,
+    lockApp,
+    onOpenShortcuts,
+    openFinanceModal,
+    openWeeklyReview,
+    setTheme,
+    startFocusSession,
+    state.appLock?.enabled,
+    state.theme,
+  ]);
+
   const results = useMemo<SearchResult[]>(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) {
-      return PAGES.map((p) => ({
-        id: `page-${p.tab}`,
-        kind: 'Page',
-        title: p.label,
-        subtitle: p.desc,
-        tab: p.tab,
-        icon: p.icon,
-      }));
+    const raw = query.trim();
+    const commandsOnly = raw.startsWith('>');
+    const q = (commandsOnly ? raw.slice(1) : raw).trim().toLowerCase();
+
+    if (!raw) {
+      return [
+        ...quickActions.slice(0, 4),
+        ...PAGES.map((p) => ({
+          id: `page-${p.tab}`,
+          kind: 'Page' as const,
+          title: p.label,
+          subtitle: p.desc,
+          tab: p.tab,
+          icon: p.icon,
+        })),
+      ];
     }
 
     const hits: SearchResult[] = [];
+
+    quickActions.forEach((act) => {
+      if (
+        !q ||
+        act.title.toLowerCase().includes(q) ||
+        (act.subtitle || '').toLowerCase().includes(q)
+      ) {
+        hits.push(act);
+      }
+    });
+
+    if (commandsOnly) {
+      return hits.slice(0, 24);
+    }
 
     PAGES.forEach((p) => {
       if (p.label.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q)) {
@@ -110,6 +251,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             : 'Ongoing',
           tab: 'tasks',
           icon: CheckSquare,
+          target: { tab: 'tasks', kind: 'task', itemId: t.id },
         });
       }
     });
@@ -123,6 +265,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           subtitle: `${ev.date}${ev.time ? ` · ${ev.time}` : ''}`,
           tab: 'calendar',
           icon: Calendar,
+          target: { tab: 'calendar', kind: 'event', itemId: ev.id, date: ev.date },
         });
       }
     });
@@ -140,6 +283,25 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
       }
     });
 
+    state.books.forEach((b) => {
+      if (
+        b.title.toLowerCase().includes(q) ||
+        (b.author || '').toLowerCase().includes(q)
+      ) {
+        hits.push({
+          id: `book-${b.id}`,
+          kind: 'Book',
+          title: b.title,
+          subtitle: b.author
+            ? `${b.author} · ${b.read}/${b.pages} pages`
+            : `${b.read}/${b.pages} pages`,
+          tab: 'books',
+          icon: BookOpen,
+          target: { tab: 'books', kind: 'book', itemId: b.id },
+        });
+      }
+    });
+
     state.journal.forEach((j) => {
       if (j.text.toLowerCase().includes(q) || j.date.includes(q)) {
         const snippet = j.text.replace(/\s+/g, ' ').trim();
@@ -150,22 +312,35 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           subtitle: j.date,
           tab: 'journal',
           icon: NotebookPen,
+          target: { tab: 'journal', kind: 'journal', itemId: j.id, date: j.date },
         });
       }
     });
 
-    state.books.forEach((b) => {
-      if (
-        b.title.toLowerCase().includes(q) ||
-        (b.author || '').toLowerCase().includes(q)
-      ) {
+    state.visionGoals.forEach((g) => {
+      if (g.title.toLowerCase().includes(q) || (g.quote || '').toLowerCase().includes(q)) {
         hits.push({
-          id: `book-${b.id}`,
-          kind: 'Book',
-          title: b.title,
-          subtitle: b.author ? `${b.author} · ${b.read}/${b.pages} pages` : `${b.read}/${b.pages} pages`,
-          tab: 'books',
-          icon: BookOpen,
+          id: `vgoal-${g.id}`,
+          kind: 'Vision',
+          title: g.title,
+          subtitle: 'Vision goal',
+          tab: 'vision',
+          icon: Target,
+          target: { tab: 'vision', kind: 'vision', itemId: g.id, query: 'goals' },
+        });
+      }
+    });
+
+    state.vision.forEach((v) => {
+      if ((v.caption || '').toLowerCase().includes(q)) {
+        hits.push({
+          id: `vitem-${v.id}`,
+          kind: 'Vision',
+          title: v.caption || 'Vision card',
+          subtitle: 'Vision board',
+          tab: 'vision',
+          icon: Target,
+          target: { tab: 'vision', kind: 'vision', itemId: v.id, query: 'board' },
         });
       }
     });
@@ -183,18 +358,33 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           subtitle: `${fmtCurrency(f.amount, state.currency)} · ${f.date}`,
           tab: 'finance',
           icon: Wallet,
+          target: {
+            tab: 'finance',
+            kind: 'finance',
+            itemId: f.id,
+            date: f.date,
+            query: f.narration || f.person || f.date,
+          },
         });
       }
     });
 
     return hits.slice(0, 24);
-  }, [query, state]);
+  }, [query, quickActions, state]);
 
   useEffect(() => {
     setActiveIdx(0);
   }, [query]);
 
   const handleSelect = (item: SearchResult) => {
+    if (item.action) {
+      item.action();
+      onClose();
+      return;
+    }
+    if (item.target) {
+      setNavigationTarget(item.target);
+    }
     onNavigate(item.tab);
     onClose();
   };
@@ -219,7 +409,6 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
       open={open}
       onClose={onClose}
       title="Quick search"
-      subtitle="Jump to any page or search tasks, events, notes, books, and entries."
       maxWidthClass="max-w-lg"
     >
       <div className="flex flex-col gap-3" onKeyDown={handleKeyDown}>
@@ -232,7 +421,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search QuietDay…"
+            placeholder="Search items or type > for quick actions…"
             className="soft-input w-full !pl-10"
             aria-label="Search QuietDay"
           />
@@ -283,7 +472,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             })
           ) : (
             <p className="py-8 text-center text-sm" style={{ color: 'var(--muted)' }}>
-              No matches for “{query}”
+              No matches
             </p>
           )}
         </div>

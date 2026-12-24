@@ -708,7 +708,7 @@ export const VisionGoalsSection: React.FC<VisionGoalsSectionProps> = ({
       ) : (
         <section className="soft-card p-10 text-center flex flex-col items-center gap-3">
           <p className="text-sm" style={{ color: 'var(--muted)' }}>
-            No tracked goals yet. Create a checklist, streak, numeric target, or step-by-step milestone.
+            No goals
           </p>
         </section>
       )}
@@ -718,7 +718,6 @@ export const VisionGoalsSection: React.FC<VisionGoalsSectionProps> = ({
         open={modalOpen}
         onClose={closeModal}
         title={editingGoal ? 'Edit goal' : 'New goal'}
-        subtitle="Track progress by numeric target, checklist, streak, or steps."
         maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">

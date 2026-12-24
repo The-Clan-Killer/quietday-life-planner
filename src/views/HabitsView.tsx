@@ -8,7 +8,7 @@ import { useSoftHour } from '../store/useSoftHour';
 import { HabitCard, HabitIconSvg } from '../components/HabitCard';
 import { HabitCalendarSection } from '../components/HabitCalendarSection';
 import { AnimatedModal, calmSpring, snappySpring } from '../components/MotionPrimitives';
-import { HeaderActions, HeaderPrimaryButton, HeaderSubtitle } from '../components/HeaderSlot';
+import { HeaderActions, HeaderPrimaryButton } from '../components/HeaderSlot';
 
 export const HabitsView: React.FC = () => {
   const { state, addHabit, checkInHabit, toggleHabitDate, deleteHabit, requestConfirm, toast } =
@@ -62,7 +62,6 @@ export const HabitsView: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-5">
-      <HeaderSubtitle text={`${state.habits.length} active`} />
       <HeaderActions>
         <HeaderPrimaryButton
           label="New habit"
@@ -76,7 +75,7 @@ export const HabitsView: React.FC = () => {
         <div className="flex items-center justify-between mb-3.5">
           <h2 className="section-label">Your habits</h2>
           <span className="font-mono-num text-xs" style={{ color: 'var(--muted)' }}>
-            Every 7 days earns a banked day off
+            {state.habits.length}
           </span>
         </div>
         {state.habits.length > 0 ? (
@@ -103,7 +102,7 @@ export const HabitsView: React.FC = () => {
           </div>
         ) : (
           <p className="text-sm py-3" style={{ color: 'var(--muted)' }}>
-            No habits yet. Click New habit to create your first one.
+            No habits
           </p>
         )}
       </section>
@@ -128,7 +127,6 @@ export const HabitsView: React.FC = () => {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title="New habit"
-        subtitle="Customize icon, alignment, and background with a live preview."
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -195,9 +193,6 @@ export const HabitsView: React.FC = () => {
                       className="soft-input w-24 text-center text-2xl !py-2"
                       aria-label="Habit emoji"
                     />
-                    <span className="text-xs" style={{ color: 'var(--muted)' }}>
-                      Type or paste any emoji
-                    </span>
                   </motion.div>
                 ) : (
                   <motion.div

@@ -3,21 +3,50 @@
  * hashtag constellation extraction, and synthesized Web Audio meditation sounds.
  */
 
+export const MAX_IMAGE_FILE_BYTES = 10 * 1024 * 1024;
+export const ALLOWED_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+const MAX_IMAGE_DIMENSION = 16_000;
+
 export async function compressImageFile(
   file: File,
   maxSize = 640,
   quality = 0.78
 ): Promise<string> {
+  if (!ALLOWED_IMAGE_MIMES.has(file.type.toLowerCase())) {
+    throw new Error('Use a PNG, JPG, WebP, or GIF image.');
+  }
+  if (file.size <= 0 || file.size > MAX_IMAGE_FILE_BYTES) {
+    throw new Error('Image must be smaller than 10 MB.');
+  }
+
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read image'));
+    reader.onerror = () => reject(new Error('Failed to read image.'));
     reader.readAsDataURL(file);
   });
 
-  return new Promise<string>((resolve) => {
+  if (!/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(dataUrl)) {
+    throw new Error('Invalid image file.');
+  }
+
+  return new Promise<string>((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
+      if (
+        img.width <= 0 ||
+        img.height <= 0 ||
+        img.width > MAX_IMAGE_DIMENSION ||
+        img.height > MAX_IMAGE_DIMENSION
+      ) {
+        reject(new Error('Image dimensions are unsupported.'));
+        return;
+      }
       const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
       const w = Math.max(1, Math.round(img.width * scale));
       const h = Math.max(1, Math.round(img.height * scale));
@@ -26,13 +55,13 @@ export async function compressImageFile(
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        resolve(dataUrl);
+        reject(new Error('Could not process image.'));
         return;
       }
       ctx.drawImage(img, 0, 0, w, h);
       resolve(canvas.toDataURL('image/jpeg', quality));
     };
-    img.onerror = () => resolve(dataUrl);
+    img.onerror = () => reject(new Error('Could not decode image.'));
     img.src = dataUrl;
   });
 }

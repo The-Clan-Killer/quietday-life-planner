@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   FileUp,
@@ -9,21 +9,28 @@ import {
 } from 'lucide-react';
 import type { Book, JournalEntry } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
-import { dateKey } from '../utils/helpers';
+import { dateKey, isSafeImageUrl } from '../utils/helpers';
 import { compressImageFile } from '../utils/mediaUtils';
-import { parsePdfMetadataAndCover } from '../utils/pdfEngine';
-import { savePdfBlob } from '../utils/pdfStorage';
 import { AnimatedModal, AnimatedProgressBar } from '../components/MotionPrimitives';
 import { StudyRoomShelf } from '../components/StudyRoomShelf';
-import { BookReaderOverlay } from '../components/BookReaderOverlay';
-import { JournalBookReader } from '../components/JournalBookReader';
-import { getJournalFontDef } from '../components/JournalFontSelect';
+import { getJournalFontStyle } from '../components/JournalFontSelect';
 import {
   HeaderActions,
   HeaderGhostButton,
   HeaderPrimaryButton,
-  HeaderSubtitle,
 } from '../components/HeaderSlot';
+
+const BookReaderOverlay = React.lazy(() =>
+  import('../components/BookReaderOverlay').then((m) => ({
+    default: m.BookReaderOverlay,
+  }))
+);
+
+const JournalBookReader = React.lazy(() =>
+  import('../components/JournalBookReader').then((m) => ({
+    default: m.JournalBookReader,
+  }))
+);
 
 export const BooksView: React.FC = () => {
   const {
@@ -32,6 +39,9 @@ export const BooksView: React.FC = () => {
     updateBookMeta,
     updateBookRead,
     deleteBook,
+    saveBookPdf,
+    navigationTarget,
+    clearNavigationTarget,
     requestConfirm,
     toast,
   } = useSoftHour();
@@ -51,7 +61,6 @@ export const BooksView: React.FC = () => {
 
   // Journal preview modal state
   const [fullPreviewEntry, setFullPreviewEntry] = useState<JournalEntry | null>(null);
-  const journalFont = getJournalFontDef(state.journalFont);
 
   const activeBook: Book | null = useMemo(
     () =>
@@ -73,6 +82,17 @@ export const BooksView: React.FC = () => {
     setOpenBookId(null);
   }, []);
 
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tab !== 'books' || navigationTarget.kind !== 'book') {
+      return;
+    }
+    const targetId = navigationTarget.itemId;
+    clearNavigationTarget(navigationTarget.id);
+    if (targetId && state.books.some((b) => b.id === targetId)) {
+      setOpenBookId(targetId);
+    }
+  }, [clearNavigationTarget, navigationTarget, state.books]);
+
   // Escape closes Journal Book overlay (BookReaderOverlay handles its own)
   useEffect(() => {
     if (openBookId !== 'journal-book') return;
@@ -90,10 +110,14 @@ export const BooksView: React.FC = () => {
     if (!file) return;
     try {
       const compressed = await compressImageFile(file, 520, 0.78);
+      if (!isSafeImageUrl(compressed)) {
+        toast('Could not use that image', 'warn');
+        return;
+      }
       setCoverData(compressed);
       toast('Cover image loaded', 'good');
-    } catch {
-      toast('Could not read image', 'warn');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not read image', 'warn');
     }
     e.target.value = '';
   };
@@ -112,6 +136,7 @@ export const BooksView: React.FC = () => {
     setImportingPdf(true);
     let createdId: string | null = null;
     try {
+      const { parsePdfMetadataAndCover } = await import('../utils/pdfEngine');
       const meta = await parsePdfMetadataAndCover(file);
       const created = addBook({
         title: meta.title,
@@ -123,7 +148,7 @@ export const BooksView: React.FC = () => {
         pdfSizeBytes: file.size,
       });
       createdId = created.id;
-      await savePdfBlob(created.id, file, file.name);
+      await saveBookPdf(created.id, file, file.name);
       setNewOpen(false);
       openCustomBook(created);
     } catch (err) {
@@ -161,13 +186,8 @@ export const BooksView: React.FC = () => {
 
   const isDarkTheme = state.theme === 'dark' || state.theme === 'midnight';
 
-  const finishedBooksCount = state.books.filter((b) => b.pages > 0 && b.read >= b.pages).length;
-
   return (
     <div className="flex flex-col gap-5">
-      <HeaderSubtitle
-        text={`${state.books.length} ${state.books.length === 1 ? 'book' : 'books'} · ${finishedBooksCount} finished`}
-      />
       <HeaderActions>
         <HeaderGhostButton
           label={importingPdf ? 'Importing…' : 'Import PDF'}
@@ -294,10 +314,11 @@ export const BooksView: React.FC = () => {
                           onClick={() => openCustomBook(b)}
                           className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
                         >
-                          {b.coverData && (
+                          {b.coverData && isSafeImageUrl(b.coverData) && (
                             <img
                               src={b.coverData}
                               alt=""
+                              referrerPolicy="no-referrer"
                               className="h-9 w-7 rounded-[3px] object-cover border shrink-0 shadow-xs"
                               style={{ borderColor: 'var(--border)' }}
                             />
@@ -350,7 +371,7 @@ export const BooksView: React.FC = () => {
               </div>
             ) : (
               <p className="text-sm" style={{ color: 'var(--muted)' }}>
-                Add a book from the header to track your reading progress here.
+                No books
               </p>
             )}
           </section>
@@ -362,7 +383,6 @@ export const BooksView: React.FC = () => {
         open={newOpen}
         onClose={() => setNewOpen(false)}
         title="New book"
-        subtitle="Create a book with a cover image from your device."
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleCreateBook} className="flex flex-col gap-3.5">
@@ -370,15 +390,21 @@ export const BooksView: React.FC = () => {
             <button
               type="button"
               onClick={() => coverInputRef.current?.click()}
-              className="aspect-[3/4] w-24 shrink-0 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-1 text-center cursor-pointer overflow-hidden bg-cover bg-center"
+              className="aspect-[3/4] w-24 shrink-0 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-1 text-center cursor-pointer overflow-hidden"
               style={{
                 borderColor: 'var(--border)',
-                backgroundImage: coverData ? `url(${coverData})` : undefined,
-                background: coverData ? undefined : 'var(--surface-2)',
+                background: 'var(--surface-2)',
                 color: 'var(--muted)',
               }}
             >
-              {!coverData && (
+              {coverData && isSafeImageUrl(coverData) ? (
+                <img
+                  src={coverData}
+                  alt="Cover preview"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
                 <>
                   <Upload className="h-4 w-4" />
                   <span className="text-[10px] font-medium px-1">Cover photo</span>
@@ -388,7 +414,7 @@ export const BooksView: React.FC = () => {
             <input
               ref={coverInputRef}
               type="file"
-              accept="image/*"
+              accept="image/png,image/jpeg,image/webp,image/gif"
               onChange={handleCoverPick}
               hidden
             />
@@ -447,6 +473,9 @@ export const BooksView: React.FC = () => {
       <AnimatePresence>
         {openBookId === 'journal-book' && (
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Journal book reader"
             className="fixed inset-0 z-[125] flex flex-col p-3 sm:p-6"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -454,16 +483,39 @@ export const BooksView: React.FC = () => {
             transition={{ duration: 0.22 }}
             style={{ background: 'rgba(8, 10, 18, 0.84)', backdropFilter: 'blur(8px)' }}
           >
-            <JournalBookReader
-              onClose={closeReader}
-              onExpandEntry={setFullPreviewEntry}
-            />
+            <Suspense
+              fallback={
+                <div className="flex-1 flex flex-col items-center justify-center gap-3 text-white/85">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                  <span className="text-xs font-medium">Opening journal book…</span>
+                </div>
+              }
+            >
+              <JournalBookReader
+                onClose={closeReader}
+                onExpandEntry={setFullPreviewEntry}
+              />
+            </Suspense>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Shared Full-Screen Reader for Written & PDF Books */}
-      <BookReaderOverlay book={activeBook} onClose={closeReader} />
+      {activeBook && (
+        <Suspense
+          fallback={
+            <div
+              className="fixed inset-0 z-[125] flex flex-col items-center justify-center gap-3 text-white/85"
+              style={{ background: 'rgba(8, 10, 18, 0.84)' }}
+            >
+              <Loader2 className="h-6 w-6 animate-spin" />
+              <span className="text-xs font-medium">Opening reader…</span>
+            </div>
+          }
+        >
+          <BookReaderOverlay book={activeBook} onClose={closeReader} />
+        </Suspense>
+      )}
 
       {/* Full-Screen Journal Preview Overlay (from Journal Book left page) */}
       <AnimatedModal
@@ -476,8 +528,7 @@ export const BooksView: React.FC = () => {
           className="text-sm sm:text-base leading-relaxed whitespace-pre-line"
           style={{
             color: 'var(--text)',
-            fontFamily: journalFont.family,
-            fontSize: journalFont.scale ? `${Math.round(15 * journalFont.scale)}px` : undefined,
+            ...getJournalFontStyle(fullPreviewEntry?.font, state.journalFont, 15, '1.68'),
           }}
         >
           {fullPreviewEntry?.text}

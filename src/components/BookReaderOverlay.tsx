@@ -1,15 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronLeft,
   ChevronRight,
   Edit3,
   List,
+  Loader2,
   Plus,
   X,
 } from 'lucide-react';
-import type { Book, BookChapter } from '../types/softhour';
+import type { Book, BookChapter, JournalFontId } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
+import { isSafeImageUrl } from '../utils/helpers';
 import { AnimatedProgressBar, calmSpring } from './MotionPrimitives';
 import {
   BookPageFlipper,
@@ -17,7 +19,11 @@ import {
   type PageFlipState,
   type SpreadFaces,
 } from './BookPageFlipper';
-import { PdfBookReader } from './PdfBookReader';
+import { getJournalFontStyle, JournalFontSelect } from './JournalFontSelect';
+
+const PdfBookReader = React.lazy(() =>
+  import('./PdfBookReader').then((m) => ({ default: m.PdfBookReader }))
+);
 
 const CHARS_PER_PAGE = 620;
 
@@ -48,6 +54,7 @@ type BookSpread =
       chapterId: string;
       chapterTitle: string;
       chapterNum: number;
+      chapterFont?: JournalFontId;
       leftText: string;
       rightText: string;
       leftPageNum: number;
@@ -88,6 +95,7 @@ function buildBookSpreads(book: Book): {
         chapterId: chapter.id,
         chapterTitle: chapter.title || `Chapter ${idx + 1}`,
         chapterNum: idx + 1,
+        chapterFont: chapter.font,
         leftText: pages[s * 2] ?? '',
         rightText: pages[s * 2 + 1] ?? '',
         leftPageNum: spIdx * 2 + 1,
@@ -314,14 +322,18 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
           left: (
             <div className="h-full min-h-[380px] p-6 sm:p-9 flex flex-col justify-between">
               <div className="flex-1 flex flex-col items-center justify-center text-center gap-4">
-                {activeBook.coverData ? (
+                {activeBook.coverData && isSafeImageUrl(activeBook.coverData) ? (
                   <div
-                    className="w-full max-w-[230px] aspect-[3/4] rounded-xl overflow-hidden shadow-xl border bg-cover bg-center"
-                    style={{
-                      backgroundImage: `url(${activeBook.coverData})`,
-                      borderColor: paperBorder,
-                    }}
-                  />
+                    className="w-full max-w-[230px] aspect-[3/4] rounded-xl overflow-hidden shadow-xl border"
+                    style={{ borderColor: paperBorder }}
+                  >
+                    <img
+                      src={activeBook.coverData}
+                      alt={activeBook.title}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
                 ) : (
                   <div
                     className="w-full max-w-[250px] aspect-[3/4] rounded-r-xl rounded-l-sm border p-6 flex flex-col items-center justify-between text-center shadow-lg"
@@ -386,12 +398,14 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
             <div
               className="relative h-full min-h-[380px] p-6 sm:p-9 sm:pr-12 flex flex-col justify-between cursor-e-resize"
               onClick={(e) => {
-                const tag = (e.target as HTMLElement).tagName;
+                const el = e.target as HTMLElement;
                 if (
                   !isMobile &&
-                  tag !== 'TEXTAREA' &&
-                  tag !== 'BUTTON' &&
-                  !(e.target as HTMLElement).closest('button')
+                  el.tagName !== 'TEXTAREA' &&
+                  el.tagName !== 'BUTTON' &&
+                  el.tagName !== 'SELECT' &&
+                  !el.closest('button') &&
+                  !el.closest('label')
                 ) {
                   flipToSpread(1);
                 }
@@ -405,9 +419,17 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
                   >
                     Book Summary
                   </span>
-                  <span className="text-[10px] font-mono-num" style={{ color: subtleInk }}>
-                    Auto-saved
-                  </span>
+                  <JournalFontSelect
+                    variant="paper"
+                    size="xs"
+                    isDarkPaper={isDarkTheme}
+                    value={activeBook.summaryFont}
+                    onChange={(summaryFont) =>
+                      updateBookMeta(activeBook.id, { summaryFont })
+                    }
+                    allowDefaultOption
+                    ariaLabel="Font for Book Summary"
+                  />
                 </div>
 
                 <textarea
@@ -417,7 +439,10 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
                   }
                   placeholder="Write a brief summary of what this book is about, key themes, or why you started it…"
                   className="flex-1 min-h-[220px] w-full bg-transparent outline-none resize-none text-sm sm:text-[15px] leading-[1.8] cursor-text"
-                  style={{ color: paperInk }}
+                  style={{
+                    color: paperInk,
+                    ...getJournalFontStyle(activeBook.summaryFont, state.journalFont, 15, '1.8'),
+                  }}
                 />
               </div>
 
@@ -504,7 +529,7 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
                   <div className="flex flex-col">{leftRows.map(renderTocRow)}</div>
                 ) : (
                   <p className="text-sm italic mt-4" style={{ color: subtleInk }}>
-                    No chapters added yet. Create your first chapter to build the index.
+                    No chapters
                   </p>
                 )}
               </div>
@@ -542,35 +567,15 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
                     <div className="flex flex-col">{rightRows.map(renderTocRow)}</div>
                   </>
                 ) : (
-                  <div className="flex flex-col gap-5 mt-8">
-                    <div
-                      className="rounded-xl p-5 border"
-                      style={{
-                        background: isDarkTheme
-                          ? 'rgba(255,255,255,0.03)'
-                          : 'rgba(0,0,0,0.025)',
-                        borderColor: paperBorder,
-                      }}
+                  <div className="flex flex-col items-start mt-8">
+                    <button
+                      type="button"
+                      onClick={handleAddChapter}
+                      className="soft-btn-primary inline-flex items-center gap-1.5 text-xs"
                     >
-                      <div
-                        className="font-mono-num text-[11px] uppercase tracking-wider mb-1.5"
-                        style={{ color: subtleInk }}
-                      >
-                        Jump right in
-                      </div>
-                      <p className="text-sm leading-relaxed" style={{ color: subtleInk }}>
-                        Click any chapter on the left to flip straight to its opening page, or add
-                        a new chapter to expand this book.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleAddChapter}
-                        className="soft-btn-primary inline-flex items-center gap-1.5 mt-4 text-xs"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Add chapter</span>
-                      </button>
-                    </div>
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add chapter</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -638,6 +643,22 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
               />
               <div className="mt-2 pt-3 border-t" style={{ borderColor: paperBorder }}>
                 <div className="text-xs mb-2" style={{ color: subtleInk }}>
+                  Chapter font
+                </div>
+                <JournalFontSelect
+                  variant="paper"
+                  size="sm"
+                  isDarkPaper={isDarkTheme}
+                  value={activeChapterObj.font}
+                  onChange={(font) =>
+                    updateBookChapter(activeBook.id, activeChapterObj.id, { font })
+                  }
+                  allowDefaultOption
+                  ariaLabel={`Font for ${activeChapterObj.title || `Chapter ${sp.chapterNum}`}`}
+                />
+              </div>
+              <div className="mt-2 pt-3 border-t" style={{ borderColor: paperBorder }}>
+                <div className="text-xs mb-2" style={{ color: subtleInk }}>
                   Reading progress tracker
                 </div>
                 <div className="flex items-center gap-2 text-xs">
@@ -671,7 +692,10 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
                 }
                 placeholder="Start writing your chapter here. Switch to Read mode to flip pages in 3D…"
                 className="flex-1 min-h-[260px] w-full bg-transparent outline-none resize-none text-sm leading-relaxed"
-                style={{ color: paperInk }}
+                style={{
+                  color: paperInk,
+                  ...getJournalFontStyle(activeChapterObj.font, state.journalFont, 15, '1.8'),
+                }}
                 autoFocus
               />
             </div>
@@ -710,7 +734,10 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
                   {sp.chapterTitle}
                 </div>
               )}
-              <p className="text-sm sm:text-[15px] leading-[1.82] whitespace-pre-line">
+              <p
+                className="text-sm sm:text-[15px] leading-[1.82] whitespace-pre-line"
+                style={getJournalFontStyle(sp.chapterFont, state.journalFont, 15, '1.82')}
+              >
                 {sp.leftText || 'Blank page — click Write above to add text.'}
               </p>
             </div>
@@ -742,7 +769,10 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
               >
                 {activeBook.title}
               </div>
-              <p className="text-sm sm:text-[15px] leading-[1.82] whitespace-pre-line">
+              <p
+                className="text-sm sm:text-[15px] leading-[1.82] whitespace-pre-line"
+                style={getJournalFontStyle(sp.chapterFont, state.journalFont, 15, '1.82')}
+              >
                 {sp.rightText}
               </p>
             </div>
@@ -774,6 +804,7 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
       paperInk,
       safeSpreadIdx,
       spreads,
+      state.journalFont,
       stepNext,
       stepPrev,
       subtleInk,
@@ -787,6 +818,9 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
     <AnimatePresence>
       {activeBook && (
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeBook.title}
           className="fixed inset-0 z-[125] flex flex-col p-3 sm:p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -795,11 +829,20 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
           style={{ background: 'rgba(8, 10, 18, 0.84)', backdropFilter: 'blur(8px)' }}
         >
           {activeBook.source === 'pdf' ? (
-            <PdfBookReader
-              book={activeBook}
-              isDarkTheme={isDarkTheme}
-              onClose={onClose}
-            />
+            <Suspense
+              fallback={
+                <div className="flex-1 flex flex-col items-center justify-center gap-3 text-white/85">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                  <span className="text-xs font-medium">Opening PDF reader…</span>
+                </div>
+              }
+            >
+              <PdfBookReader
+                book={activeBook}
+                isDarkTheme={isDarkTheme}
+                onClose={onClose}
+              />
+            </Suspense>
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-white">
@@ -872,18 +915,29 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
                     <Plus className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">Chapter</span>
                   </button>
-                  {activeSpread?.kind === 'chapter' && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingChapter((prev) => !prev)}
-                      className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors"
-                      style={{
-                        background: editingChapter ? 'var(--accent)' : 'rgba(255,255,255,0.12)',
-                      }}
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      <span>{editingChapter ? 'Read' : 'Write'}</span>
-                    </button>
+                  {activeSpread?.kind === 'chapter' && activeChapterObj && (
+                    <>
+                      <JournalFontSelect
+                        variant="reader"
+                        value={activeChapterObj.font}
+                        onChange={(font) =>
+                          updateBookChapter(activeBook.id, activeChapterObj.id, { font })
+                        }
+                        allowDefaultOption
+                        ariaLabel={`Font for ${activeChapterObj.title || 'this chapter'}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setEditingChapter((prev) => !prev)}
+                        className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors"
+                        style={{
+                          background: editingChapter ? 'var(--accent)' : 'rgba(255,255,255,0.12)',
+                        }}
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        <span>{editingChapter ? 'Read' : 'Write'}</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

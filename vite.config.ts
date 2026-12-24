@@ -13,12 +13,12 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'fonts/SansForgetica-Regular.otf'],
         manifest: {
           id: '/',
           name: 'QuietDay — Life Planner',
           short_name: 'QuietDay',
-          description: 'A calm offline-ready life planner for habits, tasks, calendar, finance, journal, sleep, books, and vision.',
+          description: 'A calm, offline-first life planner for habits, tasks, focus sessions, calendar, finance, journal, wellness, books, vision boards, and smart 3D reminders.',
           theme_color: '#1d2752',
           background_color: '#0f1b3d',
           display: 'standalone',
@@ -47,7 +47,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,otf}'],
           globIgnores: ['**/assets/aistudio/**'],
           runtimeCaching: [
             {
@@ -87,7 +87,7 @@ export default defineConfig(() => {
       }),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // in production builds, and strips unreferenced workspace preview files.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -104,6 +104,28 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      sourcemap: false,
+      minify: 'oxc' as const,
+      cssMinify: 'lightningcss' as const,
+      rolldownOptions: {
+        treeshake: {
+          manualPureFunctions: ['console.log', 'console.info', 'console.debug'],
+        },
+        output: {
+          minify: {
+            compress: {
+              dropDebugger: true,
+            },
+            mangle: true,
+            codegen: {
+              removeWhitespace: true,
+              legalComments: 'none' as const,
+            },
+          },
+        },
+      },
+    },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {

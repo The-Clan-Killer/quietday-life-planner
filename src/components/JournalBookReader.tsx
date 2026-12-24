@@ -8,7 +8,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { JournalBlankPage, JournalEntry } from '../types/softhour';
+import type { JournalBlankPage, JournalEntry, JournalFontId } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
 import { todayKey } from '../utils/helpers';
 import { extractHashtags } from '../utils/mediaUtils';
@@ -19,7 +19,7 @@ import {
   type PageFlipState,
   type SpreadFaces,
 } from './BookPageFlipper';
-import { getJournalFontDef, JournalFontSelect } from './JournalFontSelect';
+import { getJournalFontDef, getJournalFontStyle, JournalFontSelect } from './JournalFontSelect';
 
 function getPrevYearDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
@@ -48,8 +48,11 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
     state,
     addJournal,
     updateJournalEntry,
+    updateJournalEntryFont,
     updateJournalSummary,
+    updateJournalSummaryFont,
     updateJournalLearnings,
+    updateJournalLearningsFont,
     addJournalBlankPage,
     updateJournalBlankPage,
     deleteJournalBlankPage,
@@ -64,16 +67,20 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
 
   const [jbDate, setJbDate] = useState(todayKey());
   const [jbDraft, setJbDraft] = useState('');
+  const [jbDraftFont, setJbDraftFont] = useState<JournalFontId | undefined>(undefined);
   const [jbEditingCurrent, setJbEditingCurrent] = useState(false);
 
-  const activeFont = getJournalFontDef(state.journalFont);
-  const journalFontStyle: React.CSSProperties = useMemo(
-    () => ({
-      fontFamily: activeFont.family,
-      fontSize: activeFont.scale ? `${Math.round(15 * activeFont.scale)}px` : undefined,
-      lineHeight: activeFont.scale ? '32px' : '1.8',
-    }),
-    [activeFont]
+  const sheetFontStyle = useCallback(
+    (pageFont?: JournalFontId): React.CSSProperties => {
+      const def = getJournalFontDef(pageFont || state.journalFont);
+      return getJournalFontStyle(
+        pageFont,
+        state.journalFont,
+        15,
+        def.scale ? '32px' : '1.8'
+      );
+    },
+    [state.journalFont]
   );
 
   const isDarkTheme = state.theme === 'dark' || state.theme === 'midnight';
@@ -214,12 +221,12 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
     if (!clean) return;
     const existing = state.journal.find((j) => j.date === jbDate);
     if (existing) {
-      updateJournalEntry(existing.id, clean);
+      updateJournalEntry(existing.id, clean, jbDraftFont ?? null);
     } else {
-      addJournal(clean, 5, jbDate);
+      addJournal(clean, 5, jbDate, jbDraftFont);
     }
     setJbEditingCurrent(false);
-  }, [addJournal, jbDate, jbDraft, state.journal, updateJournalEntry]);
+  }, [addJournal, jbDate, jbDraft, jbDraftFont, state.journal, updateJournalEntry]);
 
   const renderBlankSheet = useCallback(
     (page: JournalBlankPage | undefined, pageNum: number, canGoPrev: boolean, canGoNext: boolean, goPrevIdx: number, goNextIdx: number) => {
@@ -228,7 +235,7 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
           <div className={`h-full min-h-[380px] p-6 sm:p-9 flex flex-col justify-between ${ruledClass}`}>
             <div className="flex-1 flex flex-col items-center justify-center text-center gap-3">
               <p className="text-sm italic" style={{ color: subtleInk }}>
-                Fresh blank page
+                Blank page
               </p>
               <button
                 type="button"
@@ -273,6 +280,15 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                 className="flex-1 min-w-0 bg-transparent outline-none font-display text-sm font-bold"
                 style={{ color: paperInk }}
               />
+              <JournalFontSelect
+                variant="paper"
+                size="xs"
+                isDarkPaper={isDarkTheme}
+                value={page.font}
+                onChange={(font) => updateJournalBlankPage(page.id, { font })}
+                allowDefaultOption
+                ariaLabel={`Font for ${page.title || `page ${pageNum}`}`}
+              />
               {blankPages.length > 1 && (
                 <button
                   type="button"
@@ -298,7 +314,7 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
               onChange={(e) => updateJournalBlankPage(page.id, { content: e.target.value })}
               placeholder="A quiet blank page for sketches, lists, quotes, or wandering thoughts…"
               className="flex-1 min-h-[260px] w-full bg-transparent outline-none resize-none text-sm"
-              style={{ color: paperInk, ...journalFontStyle }}
+              style={{ color: paperInk, ...sheetFontStyle(page.font) }}
             />
           </div>
 
@@ -342,11 +358,13 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
       flipToSpread,
       handleAddBlankAndFlip,
       isDarkTheme,
-      journalFontStyle,
       paperBorder,
       paperInk,
       requestConfirm,
       ruledClass,
+      sheetFontStyle,
+      stepNext,
+      stepPrev,
       subtleInk,
       updateJournalBlankPage,
     ]
@@ -367,9 +385,15 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                   >
                     Journal Summary
                   </span>
-                  <span className="font-mono-num text-[10px]" style={{ color: subtleInk }}>
-                    Auto-saved
-                  </span>
+                  <JournalFontSelect
+                    variant="paper"
+                    size="xs"
+                    isDarkPaper={isDarkTheme}
+                    value={state.journalSummaryFont}
+                    onChange={updateJournalSummaryFont}
+                    allowDefaultOption
+                    ariaLabel="Font for Journal Summary"
+                  />
                 </div>
 
                 {/* Live snapshot stats */}
@@ -405,7 +429,7 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                   onChange={(e) => updateJournalSummary(e.target.value)}
                   placeholder="Capture the story of your journal — favorite chapters, recurring themes, and how you've grown…"
                   className="flex-1 min-h-[190px] w-full bg-transparent outline-none resize-none text-sm"
-                  style={{ color: paperInk, ...journalFontStyle }}
+                  style={{ color: paperInk, ...sheetFontStyle(state.journalSummaryFont) }}
                 />
               </div>
 
@@ -419,7 +443,14 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
               className={`relative h-full min-h-[380px] p-6 sm:p-9 sm:pr-12 flex flex-col justify-between cursor-e-resize ${ruledClass}`}
               onClick={(e) => {
                 const el = e.target as HTMLElement;
-                if (!isMobile && el.tagName !== 'TEXTAREA' && el.tagName !== 'BUTTON' && !el.closest('button')) {
+                if (
+                  !isMobile &&
+                  el.tagName !== 'TEXTAREA' &&
+                  el.tagName !== 'BUTTON' &&
+                  el.tagName !== 'SELECT' &&
+                  !el.closest('button') &&
+                  !el.closest('label')
+                ) {
                   flipToSpread(1);
                 }
               }}
@@ -432,9 +463,15 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                   >
                     Previous Year Learnings · {prevYear}
                   </span>
-                  <span className="font-mono-num text-[10px]" style={{ color: subtleInk }}>
-                    Auto-saved
-                  </span>
+                  <JournalFontSelect
+                    variant="paper"
+                    size="xs"
+                    isDarkPaper={isDarkTheme}
+                    value={state.journalLearningsFont?.[prevYear]}
+                    onChange={(font) => updateJournalLearningsFont(prevYear, font)}
+                    allowDefaultOption
+                    ariaLabel={`Font for ${prevYear} learnings`}
+                  />
                 </div>
 
                 <textarea
@@ -442,7 +479,10 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                   onChange={(e) => updateJournalLearnings(prevYear, e.target.value)}
                   placeholder={`What did ${prevYear} teach you? Write the lessons, habits, and clarity you want to carry forward…`}
                   className="flex-1 min-h-[240px] w-full bg-transparent outline-none resize-none text-sm cursor-text"
-                  style={{ color: paperInk, ...journalFontStyle }}
+                  style={{
+                    color: paperInk,
+                    ...sheetFontStyle(state.journalLearningsFont?.[prevYear]),
+                  }}
                 />
               </div>
 
@@ -500,7 +540,10 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                           borderColor: paperBorder,
                         }}
                       >
-                        <p className="line-clamp-6 whitespace-pre-line text-sm" style={journalFontStyle}>
+                        <p
+                          className="line-clamp-6 whitespace-pre-line text-sm"
+                          style={sheetFontStyle(entry.font)}
+                        >
                           {entry.text}
                         </p>
                         <div
@@ -515,7 +558,7 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                 ) : (
                   <div className="flex-1 flex items-center justify-center text-center">
                     <p className="text-sm italic px-4" style={{ color: subtleInk }}>
-                      Blank page · No entry recorded on {prevYearDate}.
+                      No entries
                     </p>
                   </div>
                 )}
@@ -540,25 +583,45 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
           right: (
             <div className={`h-full min-h-[380px] p-6 sm:p-8 flex flex-col justify-between ${currentYearEntries.length === 0 ? ruledClass : ''}`}>
               <div className="flex-1 flex flex-col">
-                <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <span className="font-mono-num text-[11px] uppercase tracking-[0.16em]" style={{ color: subtleInk }}>
                     Current Year · {jbDate}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (jbEditingCurrent) {
-                        setJbEditingCurrent(false);
-                      } else {
-                        setJbDraft(currentYearEntries[0]?.text || '');
-                        setJbEditingCurrent(true);
-                      }
-                    }}
-                    className="text-xs font-semibold cursor-pointer hover:underline"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    {jbEditingCurrent ? 'Cancel' : currentYearEntries[0] ? 'Edit' : 'Write'}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {(jbEditingCurrent || currentYearEntries[0]) && (
+                      <JournalFontSelect
+                        variant="paper"
+                        size="xs"
+                        isDarkPaper={isDarkTheme}
+                        value={jbEditingCurrent ? jbDraftFont : currentYearEntries[0]?.font}
+                        onChange={(font) => {
+                          if (jbEditingCurrent) {
+                            setJbDraftFont(font);
+                          } else if (currentYearEntries[0]) {
+                            updateJournalEntryFont(currentYearEntries[0].id, font);
+                          }
+                        }}
+                        allowDefaultOption
+                        ariaLabel={`Font for ${jbDate} entry`}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (jbEditingCurrent) {
+                          setJbEditingCurrent(false);
+                        } else {
+                          setJbDraft(currentYearEntries[0]?.text || '');
+                          setJbDraftFont(currentYearEntries[0]?.font);
+                          setJbEditingCurrent(true);
+                        }
+                      }}
+                      className="text-xs font-semibold cursor-pointer hover:underline"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      {jbEditingCurrent ? 'Cancel' : currentYearEntries[0] ? 'Edit' : 'Write'}
+                    </button>
+                  </div>
                 </div>
 
                 {jbEditingCurrent ? (
@@ -568,7 +631,11 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                       onChange={(e) => setJbDraft(e.target.value)}
                       placeholder={`Write your reflection for ${jbDate}…`}
                       className="flex-1 min-h-[220px] w-full rounded-xl p-3 outline-none border resize-none bg-transparent text-sm"
-                      style={{ borderColor: paperBorder, color: paperInk, ...journalFontStyle }}
+                      style={{
+                        borderColor: paperBorder,
+                        color: paperInk,
+                        ...sheetFontStyle(jbDraftFont),
+                      }}
                       autoFocus
                     />
                     <div className="flex justify-end">
@@ -584,7 +651,11 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                 ) : currentYearEntries.length > 0 ? (
                   <div className="flex flex-col gap-4">
                     {currentYearEntries.map((entry) => (
-                      <p key={entry.id} className="whitespace-pre-line text-sm" style={journalFontStyle}>
+                      <p
+                        key={entry.id}
+                        className="whitespace-pre-line text-sm"
+                        style={sheetFontStyle(entry.font)}
+                      >
                         {entry.text}
                       </p>
                     ))}
@@ -594,6 +665,7 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
                     type="button"
                     onClick={() => {
                       setJbDraft('');
+                      setJbDraftFont(undefined);
                       setJbEditingCurrent(true);
                     }}
                     className="flex-1 min-h-[220px] rounded-xl flex items-center justify-center text-sm italic opacity-70 hover:opacity-100 transition-opacity cursor-pointer"
@@ -643,8 +715,8 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
       isDarkTheme,
       jbDate,
       jbDraft,
+      jbDraftFont,
       jbEditingCurrent,
-      journalFontStyle,
       onExpandEntry,
       paperBorder,
       paperInk,
@@ -652,14 +724,20 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
       prevYearDate,
       renderBlankSheet,
       ruledClass,
+      sheetFontStyle,
       state.journal,
       state.journalLearnings,
+      state.journalLearningsFont,
       state.journalSummary,
+      state.journalSummaryFont,
       stats,
       subtleInk,
       totalSpreads,
+      updateJournalEntryFont,
       updateJournalLearnings,
+      updateJournalLearningsFont,
       updateJournalSummary,
+      updateJournalSummaryFont,
     ]
   );
 

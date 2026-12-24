@@ -11,7 +11,13 @@ import type {
   VisionItem,
 } from '../types/softhour';
 import { FINANCE_CATEGORIES, TROPHIES } from '../types/softhour';
-import { dateKey, pad, todayKey } from '../utils/helpers';
+import {
+  createDefaultReminderRuntime,
+  createDefaultReminderSettings,
+  dateKey,
+  pad,
+  todayKey,
+} from '../utils/helpers';
 
 /** Deterministic PRNG so the 2026 demo dataset stays reproducible. */
 function mulberry32(seed: number) {
@@ -454,14 +460,19 @@ export function buildDemo2026State(currentTheme: ThemeId): SoftHourState {
     },
   ];
 
-  // Reading log across last 14 days
+  // Reading log & focus log across last 14 days
   const readingLog: Record<string, number> = {};
+  const focusLog: Record<string, number> = {};
   const last14Pages = [18, 24, 0, 32, 16, 28, 22, 12, 35, 20, 0, 26, 30, 18];
+  const last14Focus = [25, 50, 0, 75, 25, 50, 25, 45, 50, 25, 0, 50, 75, 25];
   for (let i = 0; i < 14; i++) {
     const d = new Date(baseDate);
     d.setDate(baseDate.getDate() - (13 - i));
+    const dk = dateKey(d);
     const p = last14Pages[i];
-    if (p > 0) readingLog[dateKey(d)] = p;
+    if (p > 0) readingLog[dk] = p;
+    const f = last14Focus[i];
+    if (f > 0) focusLog[dk] = f;
   }
 
   // Vision Map (6 primary nodes + 3 linked sub-visions)
@@ -611,9 +622,12 @@ export function buildDemo2026State(currentTheme: ThemeId): SoftHourState {
     accounts,
     categories,
     readingLog,
+    focusLog,
     water,
     mood,
     sleep,
+    reminders: createDefaultReminderSettings(),
+    reminderRuntime: createDefaultReminderRuntime(),
     theme: currentTheme,
     heroScene: 'mountains',
     heroSkyMode: 'auto',

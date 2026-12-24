@@ -12,7 +12,6 @@ import { HERO_SCENES, HERO_SKY_MODES } from '../types/softhour';
 import {
   fmtLong,
   greetingForPhase,
-  heroSubtitleForPhase,
   isSafeImageUrl,
   levelFromXP,
   resolveHeroSky,
@@ -333,12 +332,6 @@ export const SkyHero: React.FC<{ onOpenProfile?: () => void }> = ({ onOpenProfil
           >
             {greetingText}
           </h1>
-          <p
-            className="mt-1.5 text-sm opacity-95 max-w-md"
-            style={{ textShadow: '0 1px 6px rgba(0,0,0,0.35)' }}
-          >
-            {heroSubtitleForPhase(phase)}
-          </p>
         </div>
 
         <div className="sm:text-right min-w-[152px] shrink-0">

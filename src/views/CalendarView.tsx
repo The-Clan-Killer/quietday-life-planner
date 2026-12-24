@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CalendarDays,
@@ -28,7 +28,6 @@ import {
   HeaderActions,
   HeaderGhostButton,
   HeaderPrimaryButton,
-  HeaderSubtitle,
   HeaderViewSwitcher,
 } from '../components/HeaderSlot';
 import { CalendarTimeGrid } from '../components/CalendarTimeGrid';
@@ -50,6 +49,8 @@ export const CalendarView: React.FC = () => {
     deleteEvent,
     addTask,
     toggleTask,
+    navigationTarget,
+    clearNavigationTarget,
     toast,
   } = useSoftHour();
 
@@ -59,6 +60,25 @@ export const CalendarView: React.FC = () => {
   const [direction, setDirection] = useState(1);
   const [dragDayTarget, setDragDayTarget] = useState<string | null>(null);
   const [modalSeed, setModalSeed] = useState<EventModalSeed | null>(null);
+
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tab !== 'calendar' || navigationTarget.kind !== 'event') {
+      return;
+    }
+    const { itemId, date, id } = navigationTarget;
+    clearNavigationTarget(id);
+    if (date) setAnchorDate(date);
+    if (itemId) {
+      const ev = state.events.find((e) => e.id === itemId);
+      if (ev) {
+        setModalSeed({
+          mode: 'view',
+          event: ev,
+          occurrenceDate: date || ev.date,
+        });
+      }
+    }
+  }, [clearNavigationTarget, navigationTarget, state.events]);
 
   const anchorObj = useMemo(() => parseDateKey(anchorDate), [anchorDate]);
   const monthStartKey = `${anchorObj.getFullYear()}-${pad(anchorObj.getMonth() + 1)}-01`;
@@ -218,7 +238,6 @@ export const CalendarView: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-3">
-      <HeaderSubtitle text={rangeTitle} />
       <HeaderViewSwitcher
         ariaLabel="Calendar view mode"
         value={viewMode}
@@ -660,7 +679,7 @@ export const CalendarView: React.FC = () => {
                 ) : (
                   <div className="py-10 text-center flex flex-col items-center gap-2.5">
                     <p className="text-sm" style={{ color: 'var(--muted)' }}>
-                      No events or deadlines in the next 60 days for your selected calendars.
+                      No events
                     </p>
                     <button
                       type="button"
@@ -685,7 +704,7 @@ export const CalendarView: React.FC = () => {
                 {anchorDate === today ? 'Today' : parseDateKey(anchorDate).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
               </h2>
               <p className="font-mono-num text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-                {selectedDayEvents.length + selectedDayTasks.length} scheduled · drag events between days to reschedule
+                {selectedDayEvents.length + selectedDayTasks.length} scheduled
               </p>
             </div>
             <button
@@ -803,7 +822,7 @@ export const CalendarView: React.FC = () => {
             </div>
           ) : (
             <p className="text-sm py-2" style={{ color: 'var(--muted)' }}>
-              Nothing scheduled on this day. Double-click any date or click Add here.
+              No events
             </p>
           )}
         </section>

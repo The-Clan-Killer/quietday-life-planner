@@ -349,9 +349,6 @@ const HabitHistoryDetail: React.FC<{
                 >
                   {totalCompleted}
                 </div>
-                <p className="text-xs leading-relaxed mt-1" style={{ color: 'var(--muted)' }}>
-                  Every 7 consecutive days earns a banked day off ({habit.banked} / 3 available).
-                </p>
               </section>
 
               {/* 7-Week History interactive grid */}

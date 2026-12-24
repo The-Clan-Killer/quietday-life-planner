@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Maximize2,
+  Play,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -18,7 +19,6 @@ import {
   HeaderActions,
   HeaderGhostButton,
   HeaderPrimaryButton,
-  HeaderSubtitle,
   HeaderTitle,
 } from '../components/HeaderSlot';
 
@@ -30,12 +30,18 @@ export const TasksView: React.FC = () => {
     setTaskQuadrant,
     postponeTask,
     deleteTask,
+    focusTimer,
+    startFocusSession,
+    openFocusModal,
+    navigationTarget,
+    clearNavigationTarget,
     requestConfirm,
     toast,
   } = useSoftHour();
 
   const [expandedQuadrant, setExpandedQuadrant] = useState<TaskQuadrant | null>(null);
   const [showCompletedInMatrix, setShowCompletedInMatrix] = useState(false);
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
 
   // Per-quadrant inline quick-add drafts for the 2x2 screen
   const [inlineDrafts, setInlineDrafts] = useState<Record<TaskQuadrant, string>>({
@@ -73,6 +79,22 @@ export const TasksView: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [expandedQuadrant, newModalOpen, postponeTarget]);
+
+  // Consume Quick Search task navigation target
+  useEffect(() => {
+    if (!navigationTarget || navigationTarget.tab !== 'tasks' || navigationTarget.kind !== 'task') {
+      return;
+    }
+    const targetId = navigationTarget.itemId;
+    clearNavigationTarget(navigationTarget.id);
+    if (!targetId) return;
+    const found = state.tasks.find((t) => t.id === targetId);
+    if (!found) return;
+    setExpandedQuadrant(inferTaskQuadrant(found));
+    setHighlightedTaskId(found.id);
+    const timer = window.setTimeout(() => setHighlightedTaskId(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [clearNavigationTarget, navigationTarget, state.tasks]);
 
   const tasksByQuadrant: Record<TaskQuadrant, { open: Task[]; done: Task[] }> = {
     do_first: { open: [], done: [] },
@@ -210,9 +232,6 @@ export const TasksView: React.FC = () => {
       {activeQuadDef && expandedQuadrant ? (
         <>
           <HeaderTitle text={activeQuadDef.label} />
-          <HeaderSubtitle
-            text={`${activeQuadDef.cue} · ${tasksByQuadrant[expandedQuadrant].open.length} open · ${tasksByQuadrant[expandedQuadrant].done.length} done`}
-          />
           <HeaderActions>
             <HeaderGhostButton
               label="Back"
@@ -228,24 +247,21 @@ export const TasksView: React.FC = () => {
           </HeaderActions>
         </>
       ) : (
-        <>
-          <HeaderSubtitle text={`${openTotal} open · ${completedTotal} done`} />
-          <HeaderActions>
-            {completedTotal > 0 && (
-              <HeaderGhostButton
-                label={showCompletedInMatrix ? 'Hide done' : `Show done (${completedTotal})`}
-                icon={<CheckCircle2 className="h-4 w-4" />}
-                onClick={() => setShowCompletedInMatrix((v) => !v)}
-                title="Toggle completed tasks in matrix"
-              />
-            )}
-            <HeaderPrimaryButton
-              label="New task"
-              icon={<Plus className="h-4 w-4" />}
-              onClick={() => openNewModal('do_first')}
+        <HeaderActions>
+          {completedTotal > 0 && (
+            <HeaderGhostButton
+              label={showCompletedInMatrix ? 'Hide done' : `Show done (${completedTotal})`}
+              icon={<CheckCircle2 className="h-4 w-4" />}
+              onClick={() => setShowCompletedInMatrix((v) => !v)}
+              title="Toggle completed tasks in matrix"
             />
-          </HeaderActions>
-        </>
+          )}
+          <HeaderPrimaryButton
+            label="New task"
+            icon={<Plus className="h-4 w-4" />}
+            onClick={() => openNewModal('do_first')}
+          />
+        </HeaderActions>
       )}
 
       <AnimatePresence mode="wait">
@@ -274,7 +290,7 @@ export const TasksView: React.FC = () => {
                   }}
                 >
                   {/* Quadrant Header */}
-                  <div className="flex items-start justify-between gap-2 shrink-0">
+                  <div className="flex items-start justify-between gap-2 shrink-0 select-none">
                     <button
                       type="button"
                       onClick={() => setExpandedQuadrant(quad.id)}
@@ -301,12 +317,6 @@ export const TasksView: React.FC = () => {
                           {bucket.open.length}
                         </span>
                       </div>
-                      <p className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
-                        {quad.cue}
-                        {!showCompletedInMatrix && bucket.done.length > 0
-                          ? ` · ${bucket.done.length} done`
-                          : ''}
-                      </p>
                     </button>
 
                     <div className="flex items-center gap-1 shrink-0">
@@ -409,6 +419,29 @@ export const TasksView: React.FC = () => {
                               {!t.done && (
                                 <button
                                   type="button"
+                                  onClick={() => {
+                                    if (focusTimer.active && focusTimer.activeTaskId === t.id) {
+                                      openFocusModal();
+                                    } else {
+                                      startFocusSession({ taskId: t.id, minutes: 25, mode: 'focus' });
+                                    }
+                                  }}
+                                  title="Start focus sprint"
+                                  aria-label={`Focus on "${t.text}"`}
+                                  className="soft-btn-ghost !p-1"
+                                  style={{
+                                    color:
+                                      focusTimer.active && focusTimer.activeTaskId === t.id
+                                        ? 'var(--accent)'
+                                        : 'var(--muted)',
+                                  }}
+                                >
+                                  <Play className="h-3.5 w-3.5 fill-current" />
+                                </button>
+                              )}
+                              {!t.done && (
+                                <button
+                                  type="button"
                                   onClick={() => openPostpone(t)}
                                   title="Postpone deadline"
                                   aria-label={`Postpone "${t.text}"`}
@@ -434,7 +467,7 @@ export const TasksView: React.FC = () => {
                     ) : (
                       <div className="flex-1 flex items-center justify-center text-center py-4">
                         <p className="text-xs" style={{ color: 'var(--muted)' }}>
-                          No open tasks in {quad.label}.
+                          No tasks
                         </p>
                       </div>
                     )}
@@ -492,15 +525,8 @@ export const TasksView: React.FC = () => {
                         {activeQuadDef.label}
                       </h2>
                     </div>
-                    <p className="text-xs truncate" style={{ color: 'var(--muted)' }}>
-                      {activeQuadDef.cue} ·{' '}
-                      <span className="font-mono-num">
-                        {tasksByQuadrant[expandedQuadrant].open.length} open
-                      </span>{' '}
-                      ·{' '}
-                      <span className="font-mono-num">
-                        {tasksByQuadrant[expandedQuadrant].done.length} done
-                      </span>
+                    <p className="text-xs font-mono-num truncate" style={{ color: 'var(--muted)' }}>
+                      {tasksByQuadrant[expandedQuadrant].open.length} open · {tasksByQuadrant[expandedQuadrant].done.length} done
                     </p>
                   </div>
                 </div>
@@ -602,8 +628,12 @@ export const TasksView: React.FC = () => {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, x: -12 }}
                         transition={calmSpring}
-                        className="flex flex-wrap sm:flex-nowrap items-center gap-3 py-3 border-b last:border-b-0"
-                        style={{ borderColor: 'var(--border)' }}
+                        className="flex flex-wrap sm:flex-nowrap items-center gap-3 py-3 border-b last:border-b-0 rounded-lg px-2 -mx-2 transition-colors"
+                        style={{
+                          borderColor: 'var(--border)',
+                          background:
+                            highlightedTaskId === t.id ? 'var(--accent-soft)' : 'transparent',
+                        }}
                       >
                         {renderCheckButton(t)}
 
@@ -635,6 +665,29 @@ export const TasksView: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.9 }}
+                            onClick={() => {
+                              if (focusTimer.active && focusTimer.activeTaskId === t.id) {
+                                openFocusModal();
+                              } else {
+                                startFocusSession({ taskId: t.id, minutes: 25, mode: 'focus' });
+                              }
+                            }}
+                            title="Start 25m focus sprint"
+                            aria-label={`Focus on "${t.text}"`}
+                            className="soft-btn-ghost !p-1.5"
+                            style={{
+                              color:
+                                focusTimer.active && focusTimer.activeTaskId === t.id
+                                  ? 'var(--accent)'
+                                  : 'var(--muted)',
+                            }}
+                          >
+                            <Play className="h-4 w-4 fill-current" />
+                          </motion.button>
+
                           <select
                             value={inferTaskQuadrant(t)}
                             onChange={(e) =>
@@ -678,7 +731,7 @@ export const TasksView: React.FC = () => {
                   </AnimatePresence>
                 ) : (
                   <p className="text-sm py-4" style={{ color: 'var(--muted)' }}>
-                    No open tasks in {activeQuadDef.label}. Add one above to get started.
+                    No tasks
                   </p>
                 )}
               </div>
@@ -751,7 +804,6 @@ export const TasksView: React.FC = () => {
         open={newModalOpen}
         onClose={() => setNewModalOpen(false)}
         title="New task"
-        subtitle="Choose a quadrant and optional deadline date and time."
       >
         <form onSubmit={handleCreate} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
@@ -849,7 +901,6 @@ export const TasksView: React.FC = () => {
         open={Boolean(postponeTarget)}
         onClose={() => setPostponeTarget(null)}
         title="Postpone task"
-        subtitle={postponeTarget ? `Choose a new deadline for "${postponeTarget.text}".` : undefined}
         maxWidthClass="max-w-sm"
       >
         <form onSubmit={handlePostpone} className="flex flex-col gap-4">
