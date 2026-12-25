@@ -61,9 +61,17 @@ function createWindow() {
     height: 820,
     minWidth: 900,
     minHeight: 620,
-    title: 'QuietDay Life Planner',
+    show: false,
+    backgroundColor: '#f5f6f4',
+    title: 'QuietDay — Life Planner',
     icon: path.join(__dirname, '../dist/pwa-512x512.png'),
     autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#00000000',
+      symbolColor: '#16181d',
+      height: 60,
+    },
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -84,6 +92,10 @@ function createWindow() {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
   });
 
   mainWindow.on('closed', () => {
@@ -244,6 +256,21 @@ function triggerUpdateCheck(manual = false) {
   });
   return updaterState;
 }
+
+ipcMain.handle('window:set-titlebar-theme', (_event, opts) => {
+  if (!mainWindow || mainWindow.isDestroyed() || typeof mainWindow.setTitleBarOverlay !== 'function') {
+    return;
+  }
+  try {
+    mainWindow.setTitleBarOverlay({
+      color: typeof opts?.color === 'string' ? opts.color : '#00000000',
+      symbolColor: typeof opts?.symbolColor === 'string' ? opts.symbolColor : '#16181d',
+      height: 60,
+    });
+  } catch {
+    // Ignore on platforms where titleBarOverlay isn't supported
+  }
+});
 
 ipcMain.handle('updater:get-state', () => updaterState);
 ipcMain.handle('updater:check', () => triggerUpdateCheck(true));

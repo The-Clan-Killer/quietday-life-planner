@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Book, BookChapter, JournalFontId } from '../types/softhour';
+import { THEMES } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
 import { isSafeImageUrl } from '../utils/helpers';
 import { AnimatedProgressBar, calmSpring } from './MotionPrimitives';
@@ -141,6 +142,16 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
     () => (book ? state.books.find((b) => b.id === book.id) || book : null),
     [book, state.books]
   );
+
+  useEffect(() => {
+    const desktop = typeof window !== 'undefined' ? window.quietdayDesktop : undefined;
+    if (!desktop?.isDesktop || !activeBook) return;
+    void desktop.setTitleBarTheme({ color: '#00000000', symbolColor: '#ffffff' });
+    return () => {
+      const themeMeta = THEMES.find((t) => t.id === state.theme) || THEMES[0];
+      void desktop.setTitleBarTheme({ color: '#00000000', symbolColor: themeMeta.text });
+    };
+  }, [activeBook, state.theme]);
 
   // Reset spread position when switching books
   const bookId = activeBook?.id || null;
@@ -845,7 +856,7 @@ export const BookReaderOverlay: React.FC<BookReaderOverlayProps> = ({
             </Suspense>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-white">
+              <div className="app-drag-region desktop-titlebar-safe-right flex flex-wrap items-center justify-between gap-2 pb-3 text-white">
                 <div className="flex items-center gap-3 min-w-0">
                   <button
                     type="button"

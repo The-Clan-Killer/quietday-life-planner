@@ -408,3 +408,27 @@
   );
   background-position: 0 8px;
 }
+
+.app-drag-region {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.app-drag-region button,
+.app-drag-region a,
+.app-drag-region input,
+.app-drag-region select,
+.app-drag-region textarea,
+.app-drag-region [role="tab"],
+.app-drag-region [role="button"],
+.app-no-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+[data-desktop="true"] .desktop-titlebar-safe-right {
+  padding-right: max(
+    148px,
+    calc(100vw - env(titlebar-area-width, calc(100vw - 148px)) - env(titlebar-area-x, 0px) + 12px)
+  );
+}

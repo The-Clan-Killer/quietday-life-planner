@@ -652,7 +652,7 @@ export const PdfBookReader: React.FC<PdfBookReaderProps> = ({
   return (
     <div className="relative flex flex-col flex-1 min-h-0">
       {/* Top Reader Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-white">
+      <div className="app-drag-region desktop-titlebar-safe-right flex flex-wrap items-center justify-between gap-2 pb-3 text-white">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"

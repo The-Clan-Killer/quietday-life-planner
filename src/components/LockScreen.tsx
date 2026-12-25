@@ -99,6 +99,10 @@ export const LockScreen: React.FC = () => {
           aria-modal="true"
           aria-label="QuietDay locked"
         >
+          <div
+            className="app-drag-region fixed top-0 left-0 right-[150px] h-[60px] z-[75]"
+            aria-hidden="true"
+          />
           <motion.div
             key={`card-${shakeKey}`}
             initial={{ opacity: 0, y: 16, scale: 0.97 }}

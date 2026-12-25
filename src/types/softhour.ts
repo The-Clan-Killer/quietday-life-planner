@@ -815,8 +815,14 @@ export interface DesktopUpdaterApi {
   onStatus: (callback: (state: DesktopUpdaterState) => void) => () => void;
 }
 
+export interface DesktopWindowApi {
+  isDesktop: boolean;
+  setTitleBarTheme: (opts: { color: string; symbolColor: string }) => Promise<void>;
+}
+
 declare global {
   interface Window {
+    quietdayDesktop?: DesktopWindowApi;
     quietdayUpdater?: DesktopUpdaterApi;
   }
 }

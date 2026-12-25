@@ -133,7 +133,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         transition={calmSpring}
       >
         <div
-          className={`flex items-center min-h-[60px] border-b ${
+          className={`app-drag-region flex items-center min-h-[60px] border-b ${
             collapsed ? 'justify-center px-2 gap-1' : 'justify-between px-4 gap-2'
           }`}
           style={{ borderColor: 'var(--border)' }}
@@ -204,7 +204,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               transition={calmSpring}
             >
               <div
-                className="flex items-center justify-between min-h-[60px] px-4 border-b"
+                className="app-drag-region flex items-center justify-between min-h-[60px] px-4 border-b"
                 style={{ borderColor: 'var(--border)' }}
               >
                 <div className="flex items-center gap-2">

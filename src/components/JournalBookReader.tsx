@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { JournalBlankPage, JournalEntry, JournalFontId } from '../types/softhour';
+import { THEMES } from '../types/softhour';
 import { useSoftHour } from '../store/useSoftHour';
 import { todayKey } from '../utils/helpers';
 import { extractHashtags } from '../utils/mediaUtils';
@@ -84,6 +85,16 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
   );
 
   const isDarkTheme = state.theme === 'dark' || state.theme === 'midnight';
+
+  useEffect(() => {
+    const desktop = typeof window !== 'undefined' ? window.quietdayDesktop : undefined;
+    if (!desktop?.isDesktop) return;
+    void desktop.setTitleBarTheme({ color: '#00000000', symbolColor: '#ffffff' });
+    return () => {
+      const themeMeta = THEMES.find((t) => t.id === state.theme) || THEMES[0];
+      void desktop.setTitleBarTheme({ color: '#00000000', symbolColor: themeMeta.text });
+    };
+  }, [state.theme]);
   const paperBg = isDarkTheme ? '#1a1f2c' : '#fdfbf5';
   const paperBorder = isDarkTheme ? '#2c354c' : '#e4dbc9';
   const paperInk = isDarkTheme ? '#e8edf5' : '#26211b';
@@ -744,7 +755,7 @@ export const JournalBookReader: React.FC<JournalBookReaderProps> = ({
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       {/* Top Reader Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-white">
+      <div className="app-drag-region desktop-titlebar-safe-right flex flex-wrap items-center justify-between gap-2 pb-3 text-white">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"

@@ -1,5 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+contextBridge.exposeInMainWorld('quietdayDesktop', {
+  isDesktop: true,
+  setTitleBarTheme: (opts) => ipcRenderer.invoke('window:set-titlebar-theme', opts),
+});
+
 contextBridge.exposeInMainWorld('quietdayUpdater', {
   getState: () => ipcRenderer.invoke('updater:get-state'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),

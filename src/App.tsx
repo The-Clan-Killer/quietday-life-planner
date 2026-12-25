@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { Lock, Menu, Search, Timer } from 'lucide-react';
 import type { TabId } from './types/softhour';
-import { NAV_TABS } from './types/softhour';
+import { NAV_TABS, THEMES } from './types/softhour';
 import {
   getSearchShortcutSpec,
   getViewShortcutKey,
@@ -57,6 +57,17 @@ const AppShell: React.FC = () => {
   const searchShortcut = useMemo(() => getSearchShortcutSpec(), []);
   const notifiedDownloadVerRef = React.useRef<string | null>(null);
   const notifiedReadyVerRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    const desktop = typeof window !== 'undefined' ? window.quietdayDesktop : undefined;
+    if (!desktop?.isDesktop) return;
+    document.documentElement.dataset.desktop = 'true';
+    const themeMeta = THEMES.find((t) => t.id === state.theme) || THEMES[0];
+    void desktop.setTitleBarTheme({
+      color: '#00000000',
+      symbolColor: themeMeta.text,
+    });
+  }, [state.theme]);
 
   useEffect(() => {
     const api = typeof window !== 'undefined' ? window.quietdayUpdater : undefined;
@@ -213,7 +224,7 @@ const AppShell: React.FC = () => {
 
           <div className="flex-1 min-w-0 flex flex-col min-h-screen">
             <header
-              className="sticky top-0 z-20 flex items-center justify-between gap-3 min-h-[60px] px-4 sm:px-6 border-b backdrop-blur-md select-none"
+              className="app-drag-region desktop-titlebar-safe-right sticky top-0 z-20 flex items-center justify-between gap-3 min-h-[60px] px-4 sm:px-6 border-b backdrop-blur-md select-none"
               style={{
                 background: 'var(--header-bg)',
                 borderColor: 'var(--border)',
